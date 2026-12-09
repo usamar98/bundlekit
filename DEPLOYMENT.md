@@ -41,7 +41,16 @@ Fill in the desired public analytics variables in [.env.example](.env.example). 
 
 For hackathon tracking, set `NEXT_PUBLIC_HACKATHON_TRACKER_URL` to the actual approved HTTPS script URL. If the organizers require a separate identifier or API call, obtain their integration details first. The app uses optional tracking after consent and keeps UTM attribution with purchases when consent allows it. Test tracking with your own IDs before publishing.
 
-## Production web process
+## Vercel from GitHub
+
+1. Import [usamar98/bundlekit](https://github.com/usamar98/bundlekit) into Vercel and use `main` as the production branch.
+2. Use the repository root as the Root Directory. [vercel.json](vercel.json) selects Next.js, installs the locked dependencies, and directs the Next.js builder to `.next`.
+3. Set `NEXT_PUBLIC_APP_URL` to the assigned HTTPS production domain. Add the Supabase and Stripe variables from [.env.example](.env.example) when enabling accounts and billing.
+4. Once the `main` deployment is Ready, open the production domain listed under Settings → Domains. The homepage and examples can open before external credentials are configured.
+
+Run the generation worker on a separate Node.js host with Chromium, Supabase, and OpenAI configured. [Vercel GitHub integration](https://vercel.com/docs/git/vercel-for-github)
+
+## Self-hosted web process
 
 Set all configured environment variables before running `npm run build`. Set `NEXT_PUBLIC_APP_URL` to the final HTTPS origin. Start the build with `npm run start`, and send traffic to port 3100 through your host’s HTTPS gateway. Run the generation worker separately. Public examples are committed with the source and can be recreated with `npm run examples`.
 
