@@ -1,0 +1,11 @@
+/node_modules/
+/.npm-cache/
+/.next/
+/next-env.d.ts
+/*.tsbuildinfo
+/.env*
+!/.env.example
+/playwright-report/
+/test-results/
+/supabase/.branches/
+/supabase/.temp/

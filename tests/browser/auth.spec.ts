@@ -1,0 +1,32 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "@playwright/test";
+
+test("Supabase registration, saved projects, and sign-in", async ({ page }, info) => {
+  test.skip(process.env.BUNDLEKIT_AUTH_TEST !== "true" || info.project.name !== "desktop", "Requires a Supabase test project with email confirmation disabled.");
+  const email = `bundlekit-test-${randomUUID().slice(0, 10)}@example.com`;
+  const password = "BundleKit-test-0123456!";
+  await page.goto("/register");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: "Campaign Studio", exact: true })).toBeVisible();
+  await page.goto("/studio/new");
+  await page.getByLabel("Confirmed source text").fill("Confirm the objectives and send the checklist to the client.");
+  await page.getByLabel("Business name").fill("Fieldwork Test Studio");
+  await page.getByLabel("Lead magnet topic").fill("Handoff Checklist Test");
+  await page.getByLabel("Business description").fill("Agency helping small businesses plan client onboarding.");
+  await page.getByLabel("Target audience").fill("First-time agency owners");
+  await page.getByLabel("Campaign objective").fill("Invite people to book a call");
+  await page.getByLabel("I have permission", { exact: false }).check();
+  await page.getByRole("button", { name: "Save project and continue" }).click();
+  await expect(page.getByRole("heading", { name: "Handoff Checklist Test" })).toBeVisible();
+  await page.goto("/studio/account");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Campaign Studio", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Handoff Checklist Test/ })).toBeVisible();
+});

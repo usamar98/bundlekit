@@ -1,0 +1,52 @@
+# Deploy BundleKit AI
+
+## Supabase
+
+1. Create a Supabase project. Use a separate project for Stripe testing.
+2. Open the Supabase SQL Editor. Paste and run [the BundleKit migration](supabase/migrations/20261209221948_bundlekit.sql) once. It creates the schema, seeds the five templates, enables Row Level Security, and creates the private export bucket.
+3. Copy the project URL and publishable key to `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Put the server service role key in `SUPABASE_SERVICE_ROLE_KEY`.
+4. In Authentication settings, enable email and password sign-in. Set the Site URL to your app origin and add the exact `/auth/callback` URL to Redirect URLs. Configure SMTP and email confirmation before launch. The default sign-up and recovery links use the PKCE callback. If you customize the templates for confirmation from a different browser, use `/auth/confirm?token_hash={{ .TokenHash }}&type=email` for signup and `type=recovery` for recovery.
+5. To grant admin access, insert an existing authenticated user’s UUID into `public.admin_roles` in the SQL Editor.
+
+Keep the service role key on the web and worker servers. The storage bucket should stay private. [Supabase Next.js auth setup](https://supabase.com/docs/guides/getting-started/tutorials/with-nextjs)
+
+## OpenAI and the worker
+
+Set `OPENAI_API_KEY` and `OPENAI_MODEL`. Choose an account-accessible Responses API model that supports Structured Outputs. Use the catalog rates for that model in `OPENAI_INPUT_USD_PER_MILLION` and `OPENAI_OUTPUT_USD_PER_MILLION` to show cost estimates. Verify token usage and delivery cost in a test project before enabling live purchases. [OpenAI Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs)
+
+Install Node dependencies with `npm ci --include=dev` on both hosts. On a Linux worker host, install Chromium and system dependencies with `npx playwright install --with-deps chromium`. On Windows, `npx playwright install chromium` installs the browser. Set `CHROMIUM_EXECUTABLE_PATH` only when selecting an existing Chromium binary. Use an operating-system user and hosts appropriate for browser rendering, and enable `CHROMIUM_SANDBOX` where supported.
+
+Run `npm run worker` as a supervised process with access to Supabase and OpenAI. Give it time to drain its current job on shutdown. The worker does rendering and cleanup independently of the web process.
+
+## Stripe
+
+Use an eligible Stripe account and USD one-time payments. BundleKit creates inline Stripe prices from its server-side package catalog.
+
+1. Start with `STRIPE_MODE=test` and your Stripe test secret in `STRIPE_SECRET_KEY`.
+2. Use the Stripe CLI to forward events to your local app. Copy its signing secret to `STRIPE_WEBHOOK_SECRET`.
+
+   ```text
+   stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,charge.refunded --forward-to http://localhost:3100/api/payments/stripe
+   ```
+
+3. In test mode, create a new project, complete Checkout with a Stripe test card, confirm its credit balance, then refund the payment in Stripe and verify the adjusted purchase history.
+4. Register the public HTTPS endpoint `/api/payments/stripe` in the Stripe Dashboard for the event types above. Pin the endpoint to the Stripe API version configured by the installed SDK. Set the signing secret generated for that endpoint.
+5. When you are ready to accept payments, use a separate Supabase production project and set `STRIPE_MODE=live` with the live secret and webhook signing secret.
+
+Refunds are initiated by the operator from the Stripe Dashboard. [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment) · [Webhook signatures](https://docs.stripe.com/webhooks/signature)
+
+## Optional tracking
+
+Fill in the desired public analytics variables in [.env.example](.env.example). GA4 and Google Ads use the Google Tag. Google Ads also needs the conversion label. Meta requires the Pixel ID. To enable server-side Meta tracking, set its access token and the Graph API version. TikTok needs the studio’s actual Pixel ID. PostHog needs the public project key and its ingest host.
+
+For hackathon tracking, set `NEXT_PUBLIC_HACKATHON_TRACKER_URL` to the actual approved HTTPS script URL. If the organizers require a separate identifier or API call, obtain their integration details first. The app uses optional tracking after consent and keeps UTM attribution with purchases when consent allows it. Test tracking with your own IDs before publishing.
+
+## Production web process
+
+Set all configured environment variables before running `npm run build`. Set `NEXT_PUBLIC_APP_URL` to the final HTTPS origin. Start the build with `npm run start`, and send traffic to port 3100 through your host’s HTTPS gateway. Run the generation worker separately. Public examples are committed with the source and can be recreated with `npm run examples`.
+
+Before launch, review the draft legal pages, configure the support email, check SMTP and account recovery, and confirm cross-user access, generation, ZIP downloads, successful billing, and a refund in a test project. Protect the secret values, confirm the private bucket, and monitor queued jobs, worker errors, and Stripe webhook failures.
+
+## Optional authenticated browser test
+
+Point the app at a dedicated Supabase test project with the migration applied. Temporarily disable email confirmation on that test project, then run the browser suite with `BUNDLEKIT_AUTH_TEST=true`. The test creates a unique account and project. For production, keep confirmation enabled and verify confirmation and recovery manually.
