@@ -9,7 +9,7 @@ import { Button } from "./ui/button";
 
 export type AuthMode = "login" | "register" | "reset";
 
-export function AuthForm({ mode, onward, configured, expired }: { mode: AuthMode; onward: string; configured: boolean; expired: boolean }) {
+export function AuthForm({ mode, onward, configurationError, expired }: { mode: AuthMode; onward: string; configurationError?: string; expired: boolean }) {
   const router = useRouter();
   const [pending, transition] = useTransition();
   const [error, setError] = useState(expired ? "This email link expired. Sign in or request a fresh link." : "");
@@ -42,7 +42,7 @@ export function AuthForm({ mode, onward, configured, expired }: { mode: AuthMode
   return <div className="auth-card">
     <h1>{signup ? "Create your account" : reset ? "Reset your password" : "Welcome back"}</h1>
     <p>{signup ? "Start with a free preview of your first campaign." : reset ? "We’ll send a reset link to your email." : "Sign in to open your campaign workspace."}</p>
-    {!configured && <p className="notice">Account access requires Supabase configuration.</p>}
+    {configurationError && <p className="notice" role="status">{configurationError}</p>}
     <form onSubmit={(event) => { event.preventDefault(); submit(new FormData(event.currentTarget)); }} className="form-stack">
       <label>Email address<input type="email" name="email" placeholder="you@company.com" autoComplete="email" required /></label>
       {!reset && <label>Password<input type="password" name="password" placeholder={signup ? "At least 10 characters" : "Enter your password"} minLength={signup ? 10 : 1} maxLength={128} autoComplete={signup ? "new-password" : "current-password"} required /></label>}

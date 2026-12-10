@@ -86,11 +86,12 @@ export function DesignEditor({ project, style, selected, brandOptions, mode, pla
   </form>;
 }
 
-export function Unlock({ project, preview, credits, active }: { project: string; preview: boolean; credits: number; active: boolean }) {
-  return <div className="studio-panel unlock-panel"><span className="feature-icon"><LockKeyhole size={22} /></span><div><h2>Unlock the full campaign</h2>
-    <p>Generate the selected assets, edit them, and download files in the formats included with your credit.</p></div>
-    {credits > 0 && preview ? <ActionButton task={() => queueGeneration(project, "campaign")} disabled={active}><Sparkles size={16} /> Generate with 1 credit</ActionButton>
-      : credits < 1 ? <Button asChild><Link href="/studio/billing">Buy project credits <ArrowRight size={17} /></Link></Button> : <p>Generate your free preview to continue.</p>}
+export function Unlock({ project, preview, credits, active, administrator }: { project: string; preview: boolean; credits: number; active: boolean; administrator: boolean }) {
+  const canGenerate = administrator || credits > 0;
+  return <div className="studio-panel unlock-panel"><span className="feature-icon"><LockKeyhole size={22} /></span><div><h2>{administrator ? "Generate a test campaign" : "Unlock the full campaign"}</h2>
+    <p>{administrator ? "Admin testing includes all Agency themes, branding, and export formats." : "Generate the selected assets, edit them, and download files in the formats included with your credit."}</p></div>
+    {canGenerate && preview ? <ActionButton task={() => queueGeneration(project, "campaign")} disabled={active}><Sparkles size={16} /> {administrator ? "Generate free test campaign" : "Generate with 1 credit"}</ActionButton>
+      : canGenerate ? <p>Generate your free preview to continue.</p> : <Button asChild><Link href="/studio/billing">Buy project credits <ArrowRight size={17} /></Link></Button>}
   </div>;
 }
 
@@ -101,7 +102,7 @@ export function DocumentPreview({ content, kind, style, sample = false }: { cont
 
 const blockKinds = [["paragraph", "Paragraph"], ["list", "List"], ["checklist", "Checklist"], ["callout", "Callout / CTA"], ["exercise", "Exercise"], ["table", "Table"]] as const;
 
-export function EditAsset({ project, row, style, active, limit }: { project: string; row: AssetRow; style: DocumentStyle; active: boolean; limit: number }) {
+export function EditAsset({ project, row, style, active, limit }: { project: string; row: AssetRow; style: DocumentStyle; active: boolean; limit?: number }) {
   const [input, setInput] = useState(row.content);
   const [preview, setPreview] = useState(false);
   const [remove, setRemove] = useState(false);
@@ -137,7 +138,7 @@ export function EditAsset({ project, row, style, active, limit }: { project: str
           <ActionButton task={() => regenerate(project, row.kind, index, row.revision)} disabled={dirty || active || state.pending} variant="outline"><Sparkles size={15} /> Rewrite this section</ActionButton>
         </div>
       </details>)}
-      <p className="field-hint">Up to {limit} AI section rewrites per project. Save your edits before requesting a rewrite.</p>
+      <p className="field-hint">{limit && `Up to ${limit} AI section rewrites per project. `}Save your edits before requesting a rewrite.</p>
     </div>{preview && <DocumentPreview content={deferred} kind={row.kind} style={style} />}</div>
     <div className="panel-actions">
       {remove ? <><ActionButton task={() => deleteAsset(project, row.kind)} disabled={active} variant="danger" onSuccess={() => state.router.push(`/studio/projects/${project}`)}>Confirm asset deletion</ActionButton>

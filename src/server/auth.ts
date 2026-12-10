@@ -2,11 +2,12 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createServerClient } from "@supabase/ssr";
-import { supabaseConfig, UserError } from "./db";
+import { UserError } from "./db";
+import { publicSupabaseConfig } from "./supabase-config";
 
 export async function authClient() {
-  const config = supabaseConfig();
-  if (!config) throw new UserError("Account access is unavailable until Supabase is configured.");
+  const config = publicSupabaseConfig();
+  if (!config.url) throw new UserError(config.error);
   const cookieStore = await cookies();
   return createServerClient(config.url, config.key, {
     cookies: {
@@ -23,7 +24,7 @@ export async function authClient() {
 }
 
 export const currentAccount = cache(async () => {
-  if (!supabaseConfig()) return null;
+  if (!publicSupabaseConfig().url) return null;
   const client = await authClient();
   const { data, error } = await client.auth.getUser();
   return !error && data.user ? { client, user: data.user } : null;

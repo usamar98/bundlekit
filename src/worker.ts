@@ -6,6 +6,7 @@ import { exportSchema, assetKindSchema, type ExportRequest } from "./lib/schemas
 import { generateAsset, generateBrief, generateOutline, generatePreview, openAIProvider, regenerateSection } from "./server/ai";
 import { db, rpc, verifyData, type Job } from "./server/db";
 import { getInputs, getProject } from "./server/project-data";
+import { serviceSupabaseConfig } from "./server/supabase-config";
 import { exportSelector, fingerprint, type RenderAsset, type RenderContext } from "./server/export-cache";
 import { closeBrowser, makeRenderer, type Rendered } from "./server/render";
 
@@ -150,8 +151,7 @@ async function maintenance() {
 }
 
 async function main() {
-  required("NEXT_PUBLIC_SUPABASE_URL");
-  required("SUPABASE_SERVICE_ROLE_KEY");
+  serviceSupabaseConfig();
   required("OPENAI_API_KEY");
   required("OPENAI_MODEL");
   console.info("[worker] Listening for BundleKit AI generation jobs");

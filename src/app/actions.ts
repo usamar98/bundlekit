@@ -10,10 +10,12 @@ import { required, settings } from "@/lib/config";
 import { assetKindSchema, assetSelectionSchema, brandSchema, briefSchema, contentSchema, exportSchema, planSchema,
   projectInputSchema, selectionFor, sourceSchema, styleSchema, uuid } from "@/lib/schemas";
 import { perform } from "@/server/action-result";
+import { isAdministrator, isMissingAdminWorkspace } from "@/server/admin";
 import { authClient, mutationAccount, nextPath } from "@/server/auth";
 import { db, rpc, UserError, verifyData, type JobKind, type Order } from "@/server/db";
 import { cleanText, importDocument, importWebsite } from "@/server/imports";
 import { stripeProvider } from "@/server/payments";
+import { supabaseAuthMessage } from "@/server/supabase-config";
 import { assertExportAccess, getInputs, getProject } from "@/server/project-data";
 import { exportSelector, fingerprint } from "@/server/export-cache";
 import { checkoutAttribution } from "@/server/tracking";
@@ -31,7 +33,7 @@ export async function signIn(data: FormData) {
     const secret = z.string().min(1, "Enter your password.").max(128).parse(data.get("password"));
     const client = await authClient();
     const { error } = await client.auth.signInWithPassword({ email, password: secret });
-    if (error) throw new UserError("Sign-in failed. Check your credentials and confirm your email.");
+    if (error) throw new UserError(supabaseAuthMessage(error, "Sign-in failed. Check your email and password."));
     return nextPath(data.get("next"));
   });
 }
@@ -46,7 +48,7 @@ export async function register(data: FormData) {
     const callback = new URL("/auth/callback", settings.appUrl);
     callback.searchParams.set("next", onward);
     const { error, data: auth } = await client.auth.signUp({ email, password: secret, options: { emailRedirectTo: callback.toString() } });
-    if (error) throw new UserError("Account creation failed. Check your details and try again.");
+    if (error) throw new UserError(supabaseAuthMessage(error, "Account creation failed. Check your details and try again."));
     if (auth.session && auth.user) {
       await db().from("audit_logs").upsert({ user_id: auth.user.id, event: "signup_completed", dedupe_key: "signup:" + auth.user.id }, { onConflict: "dedupe_key", ignoreDuplicates: true });
     }
@@ -111,7 +113,9 @@ export async function createProject(raw: unknown) {
     const { input, source, asset, authorized } = z.object({
       input: projectInputSchema, source: sourceSchema.nullable(), asset: assetKindSchema.nullable(), authorized: z.literal(true, { error: "Confirm that you can use the source content." }),
     }).parse(raw);
-    if (!authorized || (input.mode === "bundle" && !settings.bundleEnabled)) throw new UserError("This creation mode is unavailable.");
+    if (!authorized || (input.mode === "bundle" && !settings.bundleEnabled && !await isAdministrator(user.id))) {
+      throw new UserError("This creation mode is unavailable.");
+    }
     const candidates = asset ? [asset] : input.mode === "bundle"
       ? ["guide", "workbook", "planner", "checklist", "worksheets", "visual", "listing", "promotion"] as const
       : ["guide", "workbook", "checklist", "landing", "email", "promotion", "visual"] as const;
@@ -132,7 +136,14 @@ async function enqueue(user: string, project: string, kind: JobKind, input: obje
   if (kind !== "export" && (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL)) {
     throw new UserError("Generation is unavailable until OpenAI is configured.");
   }
-  await rpc("bk_enqueue", { p_user: user, p_project: project, p_kind: kind, p_key: randomUUID(), p_input: input, ...jobPolicy });
+  if (kind === "campaign" && await isAdministrator(user)) {
+    const { error } = await db().rpc("bk_enqueue_admin_test", { p_user: user, p_project: project, p_key: randomUUID() });
+    if (error && isMissingAdminWorkspace(error)) throw new UserError("Apply the admin workspace migration to enable complimentary campaigns.");
+    if (error?.code === "P0001") throw new UserError(error.message);
+    if (error) throw new Error(`Could not queue an admin test (${error.code}).`);
+  } else {
+    await rpc("bk_enqueue", { p_user: user, p_project: project, p_kind: kind, p_key: randomUUID(), p_input: input, ...jobPolicy });
+  }
   revalidatePath(`/studio/projects/${project}`);
   return null;
 }

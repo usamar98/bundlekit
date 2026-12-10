@@ -1,16 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
-import { required } from "@/lib/config";
 import type { AssetKind, Plan, Theme } from "@/lib/catalog";
 import type { AssetContent, Brand, Brief, Design, Outline, ProjectInput } from "@/lib/schemas";
 
-export function supabaseConfig() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  return url && key ? { url, key } : null;
-}
+import { serviceSupabaseConfig } from "./supabase-config";
 
 export function db() {
-  return createClient(required("NEXT_PUBLIC_SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
+  const { url, key } = serviceSupabaseConfig();
+  return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { assets } from "@/lib/catalog";
 import { settings } from "@/lib/config";
 import { uuid } from "@/lib/schemas";
+import { isAdministrator } from "@/server/admin";
 import { requireAccount } from "@/server/auth";
 import { jobFields, verifyData, type ExportRow, type JobView } from "@/server/db";
 import { getInputs, getProject } from "@/server/project-data";
@@ -19,12 +20,13 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   if (!uuid.safeParse(id).success) notFound();
   const project = await getProject(client, id, user.id);
   if (!project) notFound();
-  const [inputs, recentJob, credit, brandRows, exportsData] = await Promise.all([
+  const [inputs, recentJob, credit, brandRows, exportsData, administrator] = await Promise.all([
     getInputs(client, project),
     client.from("generation_jobs").select(jobFields).eq("project_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle<JobView>(),
     client.from("profiles").select("credits").eq("user_id", user.id).maybeSingle<{ credits: number }>(),
     client.from("brands").select("id, name:data->>name").eq("user_id", user.id).order("created_at").returns<{ id: string; name: string }[]>(),
     client.from("exports").select("id, project_id, asset_kind, filename, revision, selector, created_at").eq("project_id", id).order("created_at", { ascending: false }).limit(60).returns<ExportRow[]>(),
+    isAdministrator(user.id),
   ]);
   const { rows, brief, style, sources } = inputs;
   const job = verifyData(recentJob);
@@ -52,7 +54,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           {project.preview ? <><div className="preview-outline"><h3>Approved outline</h3><ol>{brief.content.outline.map((entry, i) => <li key={i}>{entry}</li>)}</ol><h3>Selected assets</h3><p>{project.selected.map((kind) => assets[kind].name).join(" · ")}</p></div><DocumentPreview content={project.preview} kind="guide" style={style} sample /></> :
             <ActionButton task={queueGeneration.bind(null, id, "preview")} disabled={active}><Sparkles size={16} /> Generate free preview</ActionButton>}
         </section>
-        <Unlock project={id} preview={Boolean(project.preview)} credits={verifyData(credit)?.credits ?? 0} active={active} />
+        <Unlock project={id} preview={Boolean(project.preview)} credits={verifyData(credit)?.credits ?? 0} active={active} administrator={administrator} />
       </>}
     </> : <>
       <div className="studio-panel row-panel"><div><h2>Campaign unlocked</h2><p>Edit content and re-export this project with your {project.plan} package.</p></div>
@@ -63,7 +65,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         <div className="studio-section-heading"><h2>{assets[current.kind].name}</h2>
           <Button asChild variant="ghost" size="small"><Link href={query.preview ? `?asset=${current.kind}` : `?asset=${current.kind}&preview=1`}>{query.preview ? "Edit asset" : "Open preview"} <ArrowRight size={16} /></Link></Button></div>
         {query.preview ? current.kind === "visual" ? <VisualPreview files={downloads} /> : <DocumentPreview content={current.content} kind={current.kind} style={style} /> :
-          <EditAsset key={`${current.id}:${current.revision}`} project={id} row={current} style={style} active={active} limit={settings.regenProject} />}
+          <EditAsset key={`${current.id}:${current.revision}`} project={id} row={current} style={style} active={active} limit={administrator ? undefined : settings.regenProject} />}
         <div className="export-tools"><h3>Export current version</h3><ExportTools project={id} kind={current.kind} plan={project.plan} active={active} /></div>
       </section> : <div className="studio-panel"><p>All assets in this project were deleted.</p></div>}
       {downloads.length > 0 && <details className="studio-panel source-details"><summary>Previous exports</summary><div className="download-items">{downloads.map((file) => <a href={`/api/downloads/${file.id}`} key={file.id}><Download size={16} />{file.filename}<span>{new Date(file.created_at).toLocaleDateString("en-US", { timeZone: "UTC" })}</span></a>)}</div></details>}

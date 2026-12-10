@@ -6,9 +6,12 @@
 2. Open the Supabase SQL Editor. Paste and run [the BundleKit migration](supabase/migrations/20261209221948_bundlekit.sql) once. It creates the schema, seeds the five templates, enables Row Level Security, and creates the private export bucket.
 3. Copy the project URL and publishable key to `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Put the server service role key in `SUPABASE_SERVICE_ROLE_KEY`.
 4. In Authentication settings, enable email and password sign-in. Set the Site URL to your app origin and add the exact `/auth/callback` URL to Redirect URLs. Configure SMTP and email confirmation before launch. The default sign-up and recovery links use the PKCE callback. If you customize the templates for confirmation from a different browser, use `/auth/confirm?token_hash={{ .TokenHash }}&type=email` for signup and `type=recovery` for recovery.
-5. To grant admin access, insert an existing authenticated user’s UUID into `public.admin_roles` in the SQL Editor.
+5. Apply the [admin workspace migration](supabase/migrations/20261210101550_admin_workspace.sql) after the initial migration. If the initial migration is already installed, run the admin workspace migration in the same project.
+6. To grant admin access, verify the intended account in **Authentication → Users** and insert its UUID into `public.admin_roles` in the SQL Editor. The project’s admin role follows that user ID.
 
 Keep the service role key on the web and worker servers. The storage bucket should stay private. [Supabase Next.js auth setup](https://supabase.com/docs/guides/getting-started/tutorials/with-nextjs)
+
+Administrators can use **Administration → Users** to search member accounts and inspect activity. **New test campaign** grants Agency features without an order or credit reservation. Document generation and exports run through the configured worker.
 
 ## OpenAI and the worker
 

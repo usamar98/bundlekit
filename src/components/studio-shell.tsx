@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Boxes, Download, FileStack, FolderOpen, LayoutDashboard, LayoutTemplate, Plus, Settings2, Wallet } from "lucide-react";
+import { ArrowRight, Boxes, Download, FileStack, FolderOpen, LayoutDashboard, LayoutTemplate, Plus, Settings2, ShieldCheck, Wallet } from "lucide-react";
 import type { Project } from "@/server/db";
 import { assets, campaignAssets } from "@/lib/catalog";
 import { assetIcons } from "./icons";
@@ -12,11 +12,19 @@ const navigation = [
   [Download, "Downloads", "/studio/downloads"], [Wallet, "Billing", "/studio/billing"], [Settings2, "Settings", "/studio/account"],
 ] as const;
 
-export function StudioShell({ children, credits, email }: { children: React.ReactNode; credits: number; email: string }) {
+export function StudioShell({ children, credits, email, administrator }: { children: React.ReactNode; credits: number; email: string; administrator: boolean }) {
   return <div className="studio-shell">
     <aside className="studio-sidebar"><Logo href="/studio" /><Button asChild><Link href="/studio/new"><Plus size={18} /> New campaign</Link></Button>
-      <nav aria-label="Workspace navigation">{navigation.map(([Icon, name, href]) => <Link href={href} key={href}><Icon size={17} />{name}</Link>)}</nav>
-      <div className="sidebar-bottom"><Link href="/studio/billing" className="sidebar-credits"><Wallet size={16} /><span>{credits} {credits === 1 ? "credit" : "credits"}</span><ArrowRight size={14} /></Link><span className="sidebar-email" title={email}>{email}</span></div>
+      <nav aria-label="Workspace navigation">
+        {navigation.map(([Icon, name, href]) => <Link href={href} key={href}><Icon size={17} />{name}</Link>)}
+        {administrator && <Link href="/studio/admin"><ShieldCheck size={17} />Administration</Link>}
+      </nav>
+      <div className="sidebar-bottom">
+        {administrator
+          ? <Link href="/studio/admin" className="sidebar-credits"><ShieldCheck size={16} /><span>Admin testing</span><ArrowRight size={14} /></Link>
+          : <Link href="/studio/billing" className="sidebar-credits"><Wallet size={16} /><span>{credits} {credits === 1 ? "credit" : "credits"}</span><ArrowRight size={14} /></Link>}
+        <span className="sidebar-email" title={email}>{email}</span>
+      </div>
     </aside>
     <main id="main-content" className="studio-main">{children}</main>
   </div>;
