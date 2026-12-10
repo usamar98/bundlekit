@@ -8,7 +8,7 @@ Customers can paste text, extract public website text, or import a PDF or DOCX. 
 
 ## Jobs and delivery
 
-The worker leases jobs from PostgreSQL using row locking and `SKIP LOCKED`. It renews the lease during work and records the current stage. Retries are bounded. A lease token fences delivery so a cancelled or superseded attempt cannot publish results. Export uploads begin with a timed cleanup entry. Successful delivery clears that entry in the same database transaction that registers the export.
+On Vercel, the enqueue action starts a workflow for the job. It claims the Supabase row with a conditional update, then runs AI generation, rendering, and delivery in durable steps. A scheduled queue callback recovers missed dispatches and expired leases. The standalone worker uses PostgreSQL row locking and `SKIP LOCKED` to claim the same jobs. Both renew the lease during work and record the current stage. A lease token fences delivery so a cancelled or superseded attempt cannot publish results. Export uploads begin with a timed cleanup entry. Successful delivery clears that entry in the same database transaction that registers the export.
 
 The strategist creates an editable brief. After approval, a free job creates a cover and two sample pages. A funded campaign job creates a shared outline, generates a structured object for each selected asset, validates the objects, renders the default files, and commits the delivery. Individual section rewrites preserve other sections. The database records token usage and can estimate OpenAI cost from operator-provided rates.
 

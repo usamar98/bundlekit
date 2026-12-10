@@ -18,6 +18,7 @@ import { stripeProvider } from "@/server/payments";
 import { supabaseAuthMessage } from "@/server/supabase-config";
 import { assertExportAccess, getInputs, getProject } from "@/server/project-data";
 import { exportSelector, fingerprint } from "@/server/export-cache";
+import { startGeneration } from "@/server/start-generation";
 import { checkoutAttribution } from "@/server/tracking";
 
 function authEmail(data: FormData) {
@@ -136,13 +137,21 @@ async function enqueue(user: string, project: string, kind: JobKind, input: obje
   if (kind !== "export" && (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL)) {
     throw new UserError("Generation is unavailable until OpenAI is configured.");
   }
+  let jobId: string;
   if (kind === "campaign" && await isAdministrator(user)) {
-    const { error } = await db().rpc("bk_enqueue_admin_test", { p_user: user, p_project: project, p_key: randomUUID() });
+    const { data, error } = await db().rpc("bk_enqueue_admin_test", { p_user: user, p_project: project, p_key: randomUUID() });
     if (error && isMissingAdminWorkspace(error)) throw new UserError("Apply the admin workspace migration to enable complimentary campaigns.");
     if (error?.code === "P0001") throw new UserError(error.message);
     if (error) throw new Error(`Could not queue an admin test (${error.code}).`);
+    jobId = uuid.parse(data);
   } else {
-    await rpc("bk_enqueue", { p_user: user, p_project: project, p_kind: kind, p_key: randomUUID(), p_input: input, ...jobPolicy });
+    jobId = await rpc<string>("bk_enqueue", { p_user: user, p_project: project, p_kind: kind, p_key: randomUUID(), p_input: input, ...jobPolicy });
+  }
+  if (process.env.VERCEL === "1") {
+    // The recovery schedule can dispatch this job if the workflow service was unavailable.
+    await startGeneration(jobId).catch((error: unknown) => {
+      console.error(`[generation] Could not start job ${jobId}`, error instanceof Error ? error.name : "UnknownError");
+    });
   }
   revalidatePath(`/studio/projects/${project}`);
   return null;

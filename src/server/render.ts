@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { join } from "node:path";
 import { Document, Footer, Header, HeadingLevel, ImageRun, Packer, PageBreak, PageNumber, Paragraph, Table, TableCell, TableRow, TextRun, WidthType, type FileChild } from "docx";
 import { zipSync } from "fflate";
 import { chromium, type Browser, type Page } from "playwright";
@@ -24,11 +23,20 @@ export function slug(value: string) {
 let browser: Promise<Browser> | undefined;
 let embeddedFonts: Promise<string> | undefined;
 
-async function withPage<T>(work: (page: Page) => Promise<T>, viewport?: { width: number; height: number }) {
-  browser ??= chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+async function launchBrowser() {
+  const configuredPath = process.env.CHROMIUM_EXECUTABLE_PATH || undefined;
+  if (process.env.VERCEL === "1" && !configuredPath) {
+    const { default: serverlessChromium } = await import("@sparticuz/chromium");
+    return chromium.launch({ executablePath: await serverlessChromium.executablePath(), args: serverlessChromium.args });
+  }
+  return chromium.launch({
+    executablePath: configuredPath,
     chromiumSandbox: process.env.CHROMIUM_SANDBOX === "true",
-  }).catch((error) => { browser = undefined; throw error; });
+  });
+}
+
+async function withPage<T>(work: (page: Page) => Promise<T>, viewport?: { width: number; height: number }) {
+  browser ??= launchBrowser().catch((error) => { browser = undefined; throw error; });
   const instance = await browser;
   if (!instance.isConnected()) { browser = undefined; throw new Error("Chromium disconnected."); }
   const ctx = await instance.newContext({ javaScriptEnabled: false, offline: true, viewport });
@@ -42,14 +50,13 @@ async function withPage<T>(work: (page: Page) => Promise<T>, viewport?: { width:
 
 async function fonts() {
   embeddedFonts ??= (async () => {
-    const local = createRequire(resolve("package.json"));
     const sources = [
       ["Bundle Sans", "@fontsource/dm-sans/files/dm-sans-latin-400-normal.woff2", 400],
       ["Bundle Sans", "@fontsource/dm-sans/files/dm-sans-latin-700-normal.woff2", 700],
       ["Bundle Serif", "@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2", 400],
     ] as const;
     const faces = await Promise.all(sources.map(async ([name, path, weight]) => {
-      const data = await readFile(local.resolve(path));
+      const data = await readFile(join(process.cwd(), "node_modules", path));
       return `@font-face{font-family:"${name}";font-weight:${weight};src:url(data:font/woff2;base64,${data.toString("base64")}) format("woff2")}`;
     }));
     return faces.join("");

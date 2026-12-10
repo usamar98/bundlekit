@@ -17,9 +17,9 @@ Administrators can use **Administration → Users** to search member accounts an
 
 Set `OPENAI_API_KEY` and `OPENAI_MODEL`. Choose an account-accessible Responses API model that supports Structured Outputs. Use the catalog rates for that model in `OPENAI_INPUT_USD_PER_MILLION` and `OPENAI_OUTPUT_USD_PER_MILLION` to show cost estimates. Verify token usage and delivery cost in a test project before enabling live purchases. [OpenAI Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs)
 
-Install Node dependencies with `npm ci --include=dev` on both hosts. On a Linux worker host, install Chromium and system dependencies with `npx playwright install --with-deps chromium`. On Windows, `npx playwright install chromium` installs the browser. Set `CHROMIUM_EXECUTABLE_PATH` only when selecting an existing Chromium binary. Use an operating-system user and hosts appropriate for browser rendering, and enable `CHROMIUM_SANDBOX` where supported.
+For local development and self-hosting, install Node dependencies with `npm ci --include=dev`. On a Linux worker host, install Chromium and system dependencies with `npx playwright install --with-deps chromium`. On Windows, `npx playwright install chromium` installs the browser. Set `CHROMIUM_EXECUTABLE_PATH` when selecting an existing Chromium binary. Use an operating-system user and hosts appropriate for browser rendering, and enable `CHROMIUM_SANDBOX` where supported.
 
-Run `npm run worker` as a supervised process with access to Supabase and OpenAI. Give it time to drain its current job on shutdown. The worker does rendering and cleanup independently of the web process.
+For local development and self-hosting, run `npm run worker` with access to Supabase and OpenAI. Give it time to drain its current job on shutdown.
 
 ## Stripe
 
@@ -48,10 +48,10 @@ For hackathon tracking, set `NEXT_PUBLIC_HACKATHON_TRACKER_URL` to the actual ap
 
 1. Import [usamar98/bundlekit](https://github.com/usamar98/bundlekit) into Vercel and use `main` as the production branch.
 2. Use the repository root as the Root Directory. [vercel.json](vercel.json) selects Next.js, installs the locked dependencies, and directs the Next.js builder to `.next`.
-3. Set `NEXT_PUBLIC_APP_URL` to the assigned HTTPS production domain. Add the Supabase and Stripe variables from [.env.example](.env.example) when enabling accounts and billing.
-4. Once the `main` deployment is Ready, open the production domain listed under Settings → Domains. The homepage and examples can open before external credentials are configured.
+3. Set `NEXT_PUBLIC_APP_URL` to the assigned HTTPS production domain. Add the Supabase, OpenAI, and Stripe variables from [.env.example](.env.example). In **Settings → Environment Variables**, enable **Automatically expose System Environment Variables** for Vercel Workflows.
+4. Once the `main` deployment is Ready, open the production domain listed under **Settings → Domains**. Generate a campaign brief and check the corresponding run in **Workflows**. Approve the brief and generate the preview and campaign, then download a PDF.
 
-Run the generation worker on a separate Node.js host with Chromium, Supabase, and OpenAI configured. [Vercel GitHub integration](https://vercel.com/docs/git/vercel-for-github)
+Vercel starts a workflow when a job is queued and packages Chromium with the deployment. The `bundlekit-generation-recovery` schedule checks for older queued jobs and expired leases every 15 minutes, with timing subject to the project's plan. Check its execution history in **Schedules**. The worker uses the existing Supabase tables and private export bucket. [Vercel Workflows](https://vercel.com/docs/workflows) · [Vercel Schedules limits](https://vercel.com/docs/schedules/limits)
 
 ## Self-hosted web process
 

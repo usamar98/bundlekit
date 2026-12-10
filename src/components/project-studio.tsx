@@ -32,7 +32,7 @@ export function AutoRefresh({ active }: { active: boolean }) {
 export function JobStatus({ project, job }: { project: string; job: JobView | null }) {
   const active = job?.status === "queued" || job?.status === "processing";
   if (!job) return null;
-  if (active) return <div className="job-status" role="status"><AutoRefresh active /><span><Sparkles size={19} />{job.progress}</span><ActionButton task={() => cancelGeneration(project, job.id)} variant="outline">Cancel job</ActionButton></div>;
+  if (active) return <div className="job-status" role="status"><AutoRefresh active /><span><Sparkles size={19} />{job.progress === "Waiting for a worker" ? "Queued" : job.progress}</span><ActionButton task={() => cancelGeneration(project, job.id)} variant="outline">Cancel job</ActionButton></div>;
   if (job.status === "failed") return <p className="form-error" role="alert">{job.error ?? "This job could not finish. Try again from this project."}</p>;
   if (job.status === "cancelled") return <p className="notice">Job cancelled. Any reserved project credit was restored.</p>;
   return null;
