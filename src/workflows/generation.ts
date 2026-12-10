@@ -9,6 +9,9 @@ import { claimGeneration, exportBucket, exportPath } from "@/server/generation-q
 import { getInputs, getProject } from "@/server/project-data";
 import { makeRenderer } from "@/server/render";
 
+const openAIBillingNotice = "The OpenAI API account is out of credits or has reached its spending limit. Ask the workspace administrator to check OpenAI billing, then retry.";
+const openAIBillingCodes = ["credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached"];
+
 function heartbeat(job: Job, progress: string | null) {
   return rpc<boolean>("bk_heartbeat", { p_job: job.id, p_lease: job.lease_token, p_progress: progress });
 }
@@ -23,8 +26,13 @@ async function withLease<T>(job: Job, progress: string, work: () => Promise<T>) 
   try {
     return await work();
   } catch (error) {
-    if (error instanceof OpenAI.APIError && (error.status ?? 500) < 429) {
-      throw new FatalError("OpenAI rejected a generation request.");
+    if (error instanceof OpenAI.APIError) {
+      const billingBlocked = openAIBillingCodes.includes(error.code ?? "") || error.type === "insufficient_quota"
+        || /\bno credits remaining\b/i.test(error.message);
+      if (error.status === 429 && billingBlocked) {
+        throw new FatalError(openAIBillingNotice);
+      }
+      if ((error.status ?? 500) < 429) throw new FatalError("OpenAI rejected a generation request.");
     }
     throw error;
   } finally {
@@ -153,11 +161,11 @@ async function deliver(job: Job, result: object) {
   if (stillOwned) throw new Error("The generation lease ended before delivery.");
 }
 
-async function fail(job: Job, retry: boolean) {
+async function fail(job: Job, retry: boolean, notice?: string) {
   "use step";
-  const message = job.kind === "campaign"
+  const message = notice ?? (job.kind === "campaign"
     ? "Campaign delivery failed. Your reserved credit is restored if the job stops. You can retry from this project."
-    : `This ${job.kind} could not be completed. You can retry from this project.`;
+    : `This ${job.kind} could not be completed. You can retry from this project.`);
   if (!await rpc<boolean>("bk_fail", { p_job: job.id, p_lease: job.lease_token, p_error: message, p_retry: retry })) return false;
   // The same transaction that delivers files removes their cleanup records.
   const cleanup = await db().from("file_cleanup").update({ not_before: new Date().toISOString() }).like("path", `${exportPath(job)}%`);
@@ -204,8 +212,10 @@ export async function runGenerationJob(job: Job): Promise<boolean> {
   } catch (error) {
     console.error(`[generation] ${job.kind} attempt ${job.attempts} failed (${job.id}, ${error instanceof Error ? error.name : "UnknownError"})`);
     // Workflow wraps exhausted step retries and keeps the original error as its cause.
-    const retry = !FatalError.is(error) || error.cause !== undefined;
-    return fail(job, retry);
+    const fatal = FatalError.is(error);
+    const retry = !fatal || error.cause !== undefined;
+    const notice = fatal && error.message === openAIBillingNotice ? openAIBillingNotice : undefined;
+    return fail(job, retry, notice);
   }
 }
 
