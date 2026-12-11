@@ -20,7 +20,9 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const page = info(slug);
-  return page ? { title: page.label === "Operator review required" ? page.title : page.label, description: page.body, alternates: { canonical: "/" + slug } } : {};
+  if (!page) return {};
+  const title = "metadataTitle" in page ? page.metadataTitle : page.label === "Operator review required" ? page.title : page.label;
+  return { title, description: page.body, alternates: { canonical: "/" + slug } };
 }
 
 const generators: Partial<Record<PublicPage, { asset?: AssetKind; sample: string; list: readonly string[] }>> = {
@@ -36,7 +38,20 @@ export default async function PublicPageContent({ params }: { params: Promise<{ 
   const page = info(slug);
   if (!page) notFound();
   let content: React.ReactNode;
-  if (slug === "features") content = <div className="shell section"><AssetGrid /></div>;
+  if (slug === "features") content = <>
+    <div className="shell section prose-page">
+      {publicPages.features.sections.map((section) => <section key={section.id} id={section.id}>
+        <h2>{section.heading}</h2>
+        <p>{section.body}</p>
+        <ul className="check-list">{section.points.map((point) => <li key={point}><Check size={17} aria-hidden />{point}</li>)}</ul>
+        {"link" in section && <div className="hero-actions"><Button asChild variant="outline"><Link href={section.link.href}>{section.link.label} <ArrowRight size={17} aria-hidden /></Link></Button></div>}
+      </section>)}
+    </div>
+    <section className="shell section" aria-labelledby="campaign-asset-types">
+      <div className="section-heading"><h2 id="campaign-asset-types">What the campaign studio generates</h2></div>
+      <AssetGrid />
+    </section>
+  </>;
   else if (slug === "pricing") content = <><div className="shell section"><PricingCards /></div><Faq /></>;
   else if (slug === "templates") content = <div className="shell section"><TemplateGrid /></div>;
   else if (slug === "examples") content = <div className="shell section"><ExampleGrid /></div>;

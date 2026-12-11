@@ -11,7 +11,12 @@ export function generateStaticParams() { return examples.map(({ id }) => ({ id }
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   const example = examples.find((entry) => entry.id === id);
-  return example ? { title: example.title, description: example.subtitle, alternates: { canonical: `/examples/${example.id}` } } : {};
+  if (!example) return {};
+  return {
+    title: `${example.title} · Lead Magnet Example`,
+    description: `${example.subtitle} Preview this example made with BundleKit and download the sample PDF.`,
+    alternates: { canonical: `/examples/${example.id}` },
+  };
 }
 export default async function Example({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

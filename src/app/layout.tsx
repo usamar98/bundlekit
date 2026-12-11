@@ -6,13 +6,14 @@ import "@fontsource/dm-sans/700.css";
 import "@fontsource/dm-sans/800.css";
 import "@fontsource/instrument-serif/400.css";
 import { settings } from "@/lib/config";
+import { homeSeo } from "@/lib/marketing-media";
 import { TrackingConsent } from "@/components/tracking";
 import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL(settings.appUrl),
-  title: { default: "BundleKit AI — Lead Magnet Campaign Studio", template: "%s | BundleKit AI" },
-  description: "Create a branded lead magnet, workbook, checklist, landing page copy, email sequence, and promotional assets from one business input.",
+  title: { default: homeSeo.title, template: "%s | BundleKit AI" },
+  description: homeSeo.description,
   openGraph: { type: "website", siteName: "BundleKit AI" },
 };
 

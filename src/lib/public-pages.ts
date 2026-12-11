@@ -1,5 +1,64 @@
 export const publicPages = {
-  features: { label: "The complete toolkit", title: "Every asset, built from one brief.", body: "Create a guide, workbook, checklist, landing page, email sequence, promotional copy, and graphics in one campaign." },
+  features: {
+    label: "BundleKit AI features",
+    title: "Lead magnets, scored assessments and CRM features",
+    metadataTitle: "Lead Magnet, Assessment & CRM Features",
+    body: "Create branded lead magnets, publish scored assessments, follow up in the built-in CRM, and see which campaigns lead to confirmed bookings.",
+    sections: [
+      {
+        id: "campaign-studio",
+        heading: "Create a lead magnet and its campaign assets",
+        body: "Start with a business description, paste your notes, import a public webpage, or extract text from a PDF or DOCX. Review one campaign brief covering the audience, offer, and factual claims, then approve it before generating campaign content.",
+        points: [
+          "Generate a guide, workbook, checklist, opt-in page copy, five-email sequence, promotional copy, and graphics.",
+          "Preview sample pages before buying credits. Apply a saved brand kit with your logo, colors, and typography, then edit individual assets.",
+          "Choose from five document themes based on your package and set the page size to A4 or US Letter.",
+          "Export PDF, text, and PNG files. Professional and Agency add editable DOCX and ZIP downloads. Agency also includes white-label exports, JPG graphics, and HTML landing-page exports.",
+        ],
+        link: { href: "/examples/agency", label: "See a downloadable example campaign" },
+      },
+      {
+        id: "scored-assessments",
+        heading: "Publish a scored lead follow-up assessment",
+        body: "Publish a six-question assessment at a shareable BundleKit link. Prospects answer questions about response time and follow-up practices, then receive a readiness score and practical recommendations.",
+        points: [
+          "Customize the assessment title, introduction, and minimum monthly inquiry volume for qualification.",
+          "Capture name, email, company, answers, and follow-up consent. BundleKit evaluates qualification using inquiry volume and urgency.",
+          "Tag shared links with a UTM source, medium, and campaign to see where responses came from.",
+        ],
+        link: { href: "/demo", label: "Try the lead follow-up assessment demo" },
+      },
+      {
+        id: "lead-crm",
+        heading: "Manage leads and follow up in the built-in CRM",
+        body: "Open a lead to see their latest assessment, score, source, consent, and confirmed booking status. Search leads, filter by stage, add private notes, or schedule your next follow-up.",
+        points: [
+          "Move leads through New, Contacted, In progress, Won, and Lost. Mark scheduled follow-ups complete as you go.",
+          "Send an individual email to a lead who agreed to follow-up when Resend is configured. Review the message and delivery status in the lead history.",
+          "Route qualified leads who opted in to an external workflow with a Make or Zapier webhook. Send a test lead before turning on the workflow.",
+        ],
+        link: { href: "/watch", label: "Watch the BundleKit walkthrough" },
+      },
+      {
+        id: "calendly-bookings",
+        heading: "Offer qualified prospects a Calendly booking",
+        body: "Connect a Calendly account and select the booking event for an assessment. Qualified respondents see the booking link alongside their results when you’ve configured an event.",
+        points: [
+          "Reuse a connected Calendly account across assessments and choose the appropriate event for each one.",
+          "Appointments booked through the assessment link are associated with the lead who submitted it.",
+        ],
+      },
+      {
+        id: "campaign-reporting",
+        heading: "Measure leads and bookings by campaign",
+        body: "The lead-to-booking report shows leads, qualified leads, and confirmed bookings for each assessment and campaign. Use the same UTM campaign name on related links to one assessment to see those results together.",
+        points: [
+          "Each email address counts once per assessment and campaign, using the most recent submission to determine qualification.",
+          "Confirmed booking counts reflect active appointments, so a cancellation updates the result you see in the report.",
+        ],
+      },
+    ],
+  },
   pricing: { label: "One-time packages", title: "Buy credits when you’re ready.", body: "Start with a free sample. One credit unlocks one editable campaign, with exports based on your package." },
   templates: { label: "Templates", title: "A document style for every brand.", body: "Preview five design themes. Apply your logo, typography, and colors in the studio." },
   examples: { label: "Example campaigns", title: "Take a look inside a campaign.", body: "Explore fictional demonstration businesses and download sample PDFs made with the BundleKit document renderer." },
