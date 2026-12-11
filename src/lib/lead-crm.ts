@@ -30,6 +30,16 @@ export type LeadCrmContact = LeadCrmSummary & {
 
 export type LeadCrmNote = { id: string; body: string; created_at: string };
 
+export const leadEmailStatusLabels = {
+  queued: "Queued", sending: "Sending", sent: "Sent", delayed: "Delayed", delivered: "Delivered",
+  failed: "Failed", suppressed: "Suppressed", bounced: "Bounced", complained: "Spam complaint",
+} as const;
+
+export type LeadCrmHistory = LeadCrmNote & ({ kind: "note" } | {
+  kind: "email"; subject: string; from_email: string; to_email: string;
+  status: keyof typeof leadEmailStatusLabels; last_error: string | null;
+});
+
 export const leadCrmMigrationMessage = "Apply the internal lead CRM migration in Supabase to open the Leads workspace.";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });

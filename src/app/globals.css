@@ -475,7 +475,10 @@ a.record-row:hover { background: #faf8fd; }
 .assessment-report-table th:nth-child(n+3),.assessment-report-table td:nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
 .assessment-report-table a { color: var(--violet-dark); text-decoration: underline; }
 .lead-crm-filters { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.3fr) auto; align-items: end; }
-.lead-crm-notes { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
-.lead-crm-notes li { border-top: 1px solid var(--line); padding-top: 10px; }
-.lead-crm-notes p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; font-size: 14px; }
+.lead-crm-history { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.lead-crm-history li { border-top: 1px solid var(--line); padding-top: 10px; }
+.lead-crm-history p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.lead-crm-history summary { cursor: pointer; overflow-wrap: anywhere; }
+.lead-history-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+#send-email { scroll-margin-top: 16px; overflow-wrap: anywhere; }
 @media (max-width: 800px) { .lead-crm-filters { grid-template-columns: minmax(0, 1fr); } }

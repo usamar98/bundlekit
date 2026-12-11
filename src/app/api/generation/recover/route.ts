@@ -1,6 +1,7 @@
 import { handleCallback } from "@vercel/queue";
 import { deliverAssessmentCrmLeads } from "@/server/assessment-crm";
 import { maintainGenerationQueue, pendingGenerations } from "@/server/generation-queue";
+import { deliverLeadEmails } from "@/server/lead-email";
 import { startGeneration } from "@/server/start-generation";
 
 async function recoverGenerations() {
@@ -16,9 +17,10 @@ async function recoverGenerations() {
 
 const recover = handleCallback(async (_message, metadata) => {
   if (process.env.VERCEL_ENV !== "production" || metadata.topicName !== "bundlekit-generation-recovery") return;
-  const [generation, crm] = await Promise.allSettled([recoverGenerations(), deliverAssessmentCrmLeads()]);
+  const [generation, crm, email] = await Promise.allSettled([recoverGenerations(), deliverAssessmentCrmLeads(), deliverLeadEmails()]);
   if (generation.status === "rejected") throw generation.reason;
   if (crm.status === "rejected") throw crm.reason;
+  if (email.status === "rejected") throw email.reason;
 });
 
 export function POST(request: Request) {

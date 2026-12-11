@@ -50,7 +50,22 @@ Administrators can use **Administration → Users** to search member accounts an
 
 1. Run [the internal lead CRM migration](supabase/migrations/20261211155734_internal_lead_crm.sql) in the BundleKit Supabase project after the Lead Follow-Up Assessment migration.
 2. Open **Leads** in the studio. Existing and new assessment submissions appear here. Repeat submissions for an assessment and email share a stage, note history and follow-up date. The lead shows the latest answers and qualification, along with any active confirmed booking.
-3. Open a lead to set its stage, add a private note or schedule a follow-up. Use **Scheduled follow-ups** to see the next dates in order. **Email lead** opens a draft in your email app for a lead who agreed to follow-up. Use **Mark follow-up done** when you finish.
+3. Open a lead to set its stage, add a private note or schedule a follow-up. Use **Scheduled follow-ups** to see the next dates in order. Use **Mark follow-up done** when you finish.
+
+### Send follow-up email from BundleKit
+
+1. Run [the lead follow-up email migration](supabase/migrations/20261211162013_lead_follow_up_email.sql) in Supabase after the internal lead CRM migration.
+2. In Resend, add a domain or subdomain you control. Publish the DNS records Resend shows and wait for the domain to be verified. Create an API key with **Sending access**. [Resend domains](https://resend.com/docs/dashboard/domains/introduction) · [Resend API keys](https://resend.com/docs/api-reference/api-keys/create-api-key)
+3. In **Resend → Webhooks**, add `https://bundlekit-mauve.vercel.app/api/email/resend/webhook`. Select `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.failed`, `email.suppressed`, `email.bounced`, and `email.complained`. Copy the signing secret from the webhook details. [Resend webhook events](https://resend.com/docs/webhooks/event-types) · [Resend signing secret](https://resend.com/docs/webhooks/verify-webhooks-requests)
+4. In **Vercel → BundleKit → Settings → Environment Variables**, set these values for **Production** and redeploy. [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables)
+
+   | Variable | Value |
+   | --- | --- |
+   | `RESEND_API_KEY` | Resend sending API key |
+   | `RESEND_FROM_EMAIL` | An address on the verified domain, such as `followup@mail.example.com` |
+   | `RESEND_WEBHOOK_SECRET` | Signing secret from the webhook details |
+
+5. In **Leads**, open a lead who agreed to follow-up, choose **Compose email**, and send a message. **Lead history** shows the message and its status. Use **Refresh history** to check for a new delivery update. Replies go to the sender's confirmed BundleKit account address. For your first test, submit an assessment using a recipient inbox you control and select the follow-up checkbox.
 
 ## OpenAI and the worker
 

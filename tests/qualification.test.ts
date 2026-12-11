@@ -6,6 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { assessmentAnswersSchema, calendlyEventUrl, scoreAssessment } from "../src/lib/qualification";
 import { assessmentBookingLink, parseAssessmentBookingEvent, verifyCalendlySignature } from "../src/server/assessment-calendar";
 import { crmWebhookAddress, postAssessmentCrmWebhook } from "../src/server/assessment-crm";
+import { resendSigningKey, sendWithResend, verifyResendWebhook } from "../src/server/lead-email";
 import { calendlyOAuthScopes, calendlyOAuthVerifier, exchangeCalendlyCode, openCalendlySecret, refreshCalendlyTokens,
   sealCalendlySecret, startCalendlyOAuth, type CalendlyOAuthConfig } from "../src/server/calendly-oauth";
 
@@ -119,6 +120,42 @@ test("CRM webhook delivery sends JSON only to supported provider endpoints", asy
   const redirected = await postAssessmentCrmWebhook({ provider: "zapier", url: zapier, make_api_key: null }, payload);
   assert.equal(redirected.accepted, false);
   if (!redirected.accepted) assert.equal(redirected.retry, false);
+});
+
+test("Resend follow-up emails use a stable send key and signed status events", async (t) => {
+  const key = randomBytes(32);
+  const encodedKey = resendSigningKey(`whsec_${key.toString("base64")}`);
+  assert.deepEqual(encodedKey, key);
+  assert.equal(resendSigningKey("invalid-key"), null);
+  assert.ok(encodedKey);
+  const now = Date.now();
+  const timestamp = String(Math.floor(now / 1000));
+  const payload = JSON.stringify({ type: "email.delivered", data: { subject: "Lead follow-up" } });
+  const signature = createHmac("sha256", key).update(`msg_fixture.${timestamp}.${payload}`).digest("base64");
+  const headers = new Headers({ "svix-id": "msg_fixture", "svix-timestamp": timestamp, "svix-signature": `v1,bad-signature v1,${signature}` });
+  assert.equal(verifyResendWebhook(payload, headers, encodedKey, now), true);
+  assert.equal(verifyResendWebhook(payload + " ", headers, encodedKey, now), false);
+  assert.equal(verifyResendWebhook(payload, headers, encodedKey, now + 301_000), false);
+
+  const id = randomUUID();
+  const providerId = randomUUID();
+  const email = { id, lease_id: randomUUID(), attempts: 1, from_email: "followup@example.test", to_email: "lead@example.test",
+    reply_to_email: "agent@example.test", subject: "Lead follow-up", body: "Thanks for completing the assessment." };
+  const requests: RequestInit[] = [];
+  const fetchMock = t.mock.method(globalThis, "fetch", async (input: string, options: RequestInit) => {
+    assert.equal(input, "https://api.resend.com/emails");
+    requests.push(options);
+    return Response.json({ id: providerId });
+  });
+  assert.deepEqual(await sendWithResend(email, "re_fixture"), { accepted: true, providerId });
+  assert.deepEqual(await sendWithResend({ ...email, lease_id: randomUUID(), attempts: 2 }, "re_fixture"), { accepted: true, providerId });
+  assert.equal(new Headers(requests[0].headers).get("idempotency-key"), `bundlekit-lead-email/${id}`);
+  assert.equal(new Headers(requests[1].headers).get("idempotency-key"), new Headers(requests[0].headers).get("idempotency-key"));
+  assert.deepEqual(JSON.parse(String(requests[0].body)), { from: email.from_email, to: [email.to_email], reply_to: email.reply_to_email,
+    subject: email.subject, text: email.body, tags: [{ name: "bundlekit_message", value: id }] });
+  assert.equal(requests[0].body, requests[1].body);
+  fetchMock.mock.mockImplementation(async () => new Response(null, { status: 429 }));
+  assert.deepEqual(await sendWithResend(email, "re_fixture"), { accepted: false, retry: true, error: "Resend returned HTTP 429." });
 });
 
 test("assessment migration protects leads and counts real bookings across retries and reschedules", async (t) => {
@@ -398,5 +435,77 @@ test("assessment migration protects leads and counts real bookings across retrie
     assert.ok(completed?.last_follow_up_at);
     assert.equal(completed?.booked, false);
     assert.deepEqual((await db.query("select id from bk_crm_leads('','in_progress',true,$1)", [leadAssessment])).rows, []);
+  });
+
+  await t.test("follow-up email history enforces consent, ownership, idempotency and delivery order", async () => {
+    await db.exec("reset role");
+    await db.exec(await readFile(new URL("../supabase/migrations/20261211162013_lead_follow_up_email.sql", import.meta.url), "utf8"));
+    await db.exec("set role service_role");
+    const assess = randomUUID();
+    await db.query(`insert into lead_assessments(id,user_id,draft) values($1,$2,'{"title":"Follow-up assessment"}')`, [assess, owner]);
+    await db.query("select bk_publish_assessment($1,$2,true)", [assess, owner]);
+    const address = "prospect-email@example.test";
+    const submit = (consent: boolean) => value<string>(`select bk_capture_assessment_lead(id,revision,gen_random_uuid(),'Email Prospect',
+      $2,'Example Company',$3,$4,22,true,'{}') value from lead_assessments where id = $1`, [assess, address, consent, answers]);
+    const lead = await submit(true);
+    assert.ok(lead);
+    const id = randomUUID();
+    const queue = (message: string, connectionUser = owner, leadId = lead, body = "Thanks for your time.") => value<boolean>(
+      "select bk_queue_lead_email($1,$2,$3,'followup@example.test','agent@example.test','Next steps',$4) value", [leadId, connectionUser, message, body]);
+    assert.equal(await queue(id, stranger), false);
+    assert.equal(await queue(id), true);
+    assert.equal(await queue(id), true);
+    assert.equal(await queue(id, owner, lead, "Different content"), false);
+    assert.equal(await value("select count(*)::int value from lead_assessment_emails where assessment_id = $1", [assess]), 1);
+    const note = randomUUID();
+    await db.query("select bk_add_crm_lead_note($1,$2,$3,'Discussed the assessment.')", [lead, owner, note]);
+    const claim = async (message: string) => (await db.query<{ id: string; lease_id: string; attempts: number; to_email: string; reply_to_email: string }>(
+      "select * from bk_claim_lead_emails($1)", [message])).rows;
+    const [message] = await claim(id);
+    assert.equal(message.id, id);
+    assert.equal(message.to_email, address);
+    assert.equal(message.reply_to_email, "agent@example.test");
+    assert.deepEqual(await claim(id), []);
+
+    const provider = randomUUID();
+    const event = (status: string, at: string, recipient = address, tag: string | null = id) => value<boolean>(
+      "select bk_record_lead_email_event($1,$2,$3,$4,$5) value", [tag, provider, recipient, status, at]);
+    assert.equal(await event("delivered", second, "other@example.test"), false);
+    assert.equal(await event("delivered", second), true);
+    assert.equal(await event("delivered", second), false);
+    assert.equal(await event("sent", first, address, null), false);
+    assert.equal(await event("delayed", third, address, null), false);
+    assert.equal(await value("select provider_email_id value from lead_assessment_emails where id = $1", [id]), provider);
+
+    const retry = randomUUID();
+    assert.equal(await queue(retry), true);
+    const [beforeRetry] = await claim(retry);
+    await db.query("update lead_assessment_emails set available_at = now() where id = $1", [retry]);
+    const [afterRetry] = await claim(retry);
+    assert.equal(afterRetry.id, beforeRetry.id);
+    assert.equal(afterRetry.attempts, 2);
+    assert.notEqual(afterRetry.lease_id, beforeRetry.lease_id);
+
+    const revoked = randomUUID();
+    assert.equal(await queue(revoked), true);
+    await assert.rejects(queue(randomUUID()), /follow-up email limit/);
+    await db.query("update lead_assessment_leads set created_at = now() - interval '1 second' where id = $1", [lead]);
+    const recent = await submit(false);
+    assert.ok(recent);
+    await assert.rejects(queue(randomUUID(), owner, lead), /agree to contact/);
+    assert.deepEqual(await claim(revoked), []);
+    assert.equal(await value("select status value from lead_assessment_emails where id = $1", [revoked]), "failed");
+
+    await db.exec("set role authenticated");
+    await actor(owner);
+    const entries = (await db.query("select id, kind, subject, body, status from bk_crm_lead_history($1) where id in ($2,$3) order by kind", [recent, note, id])).rows;
+    assert.deepEqual(entries, [
+      { id, kind: "email", subject: "Next steps", body: "Thanks for your time.", status: "delivered" },
+      { id: note, kind: "note", subject: null, body: "Discussed the assessment.", status: null },
+    ]);
+    await assert.rejects(claim(id), /permission denied/);
+    await assert.rejects(db.query("select provider_email_id from lead_assessment_emails"), /permission denied/);
+    await actor(stranger);
+    assert.deepEqual((await db.query("select id from bk_crm_lead_history($1)", [lead])).rows, []);
   });
 });
