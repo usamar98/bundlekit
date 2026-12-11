@@ -32,6 +32,7 @@ function LeadDetails({ lead }: { lead: AssessmentLead }) {
       <dl>{Object.entries(assessmentQuestions).map(([key, question]) => <div key={key}>
         <dt>{question.label}</dt><dd>{Object.entries(question.options).find(([answer]) => answer === lead.answers[key as keyof AssessmentAnswers])?.[1]}</dd>
       </div>)}</dl>
+      <Link className="back-link" href={`/studio/leads/${lead.id}`}>Open lead in CRM</Link>
     </div>
   </details>;
 }
@@ -65,7 +66,10 @@ export default async function StudioAssessmentPage({ params }: { params: Promise
   return <div className="studio-content">
     <Link className="back-link" href="/studio/assessments"><ArrowLeft size={16} /> All assessments</Link>
     <StudioHeading title={assessment.draft.title} description={assessment.draft.business}
-      action={<Button asChild variant="outline" size="small"><Link href={`/studio/assessments/report?assessment=${id}`}>Campaign report</Link></Button>} />
+      action={<div className="assessment-controls">
+        <Button asChild variant="outline" size="small"><Link href={`/studio/leads?assessment=${id}`}>View leads</Link></Button>
+        <Button asChild variant="outline" size="small"><Link href={`/studio/assessments/report?assessment=${id}`}>Campaign report</Link></Button>
+      </div>} />
     <div className="assessment-metrics" aria-label="Assessment results">
       {[{ label: "Captured leads", value: totals?.leads ?? 0 }, { label: "Qualified leads", value: totals?.qualified ?? 0 },
         { label: "Confirmed bookings", value: totals?.bookings ?? 0 }].map(({ label, value }) => <div className="studio-panel" key={label}>

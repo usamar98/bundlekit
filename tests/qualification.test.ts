@@ -323,4 +323,80 @@ test("assessment migration protects leads and counts real bookings across retrie
     await actor(stranger);
     assert.deepEqual((await db.query("select * from bk_assessment_campaign_report($1)", [reportAssessment])).rows, []);
   });
+
+  await t.test("native CRM keeps notes, follow-ups and bookings with the assessment contact across submissions", async () => {
+    await db.exec("set role service_role");
+    const leadAssessment = randomUUID();
+    const secondAssessment = randomUUID();
+    await db.query(`insert into lead_assessments(id,user_id,draft) values ($1,$3,'{"title":"Lead workspace"}'),($2,$3,'{"title":"Other assessment"}')`,
+      [leadAssessment, secondAssessment, owner]);
+    await db.query("select bk_publish_assessment($1,$2,true), bk_publish_assessment($3,$2,true)", [leadAssessment, owner, secondAssessment]);
+    const submit = (target: string, consent: boolean, name: string) => value<string>(
+      `select bk_capture_assessment_lead(id,revision,gen_random_uuid(),$3,'prospect@sample.test','Sample Company',$2,$4,22,true,'{}') value
+        from lead_assessments where id = $1`, [target, consent, name, answers]);
+    const original = await submit(leadAssessment, true, "First submission");
+    assert.ok(original);
+    assert.equal(await booking("crm-booking", "confirmed", first, original, undefined, leadAssessment), true);
+
+    await db.exec("reset role");
+    await db.exec(await readFile(new URL("../supabase/migrations/20261211155734_internal_lead_crm.sql", import.meta.url), "utf8"));
+    await db.exec("set role authenticated");
+    await actor(owner);
+    const detail = (lead: string) => value<{ id: string; stage: string; consent: boolean; booked: boolean; follow_up_on: string | null;
+      last_follow_up_at: string | null }>("select to_jsonb(c) value from bk_crm_lead($1) c", [lead]);
+    assert.equal((await detail(original))?.stage, "new");
+    assert.equal((await detail(original))?.booked, true);
+    await assert.rejects(db.query("insert into lead_assessment_crm_records(assessment_id, user_id, email) values ($1,$2,'prospect@sample.test')",
+      [leadAssessment, owner]), /permission denied/);
+
+    await db.exec("set role service_role");
+    const save = (lead: string, actor: string, stage: string, date: string) => value<boolean>(
+      "select bk_update_crm_lead($1,$2,$3,$4) value", [lead, actor, stage, date]);
+    const complete = (lead: string, actor: string, date: string) => value<boolean>(
+      "select bk_complete_crm_follow_up($1,$2,$3) value", [lead, actor, date]);
+    const note = randomUUID();
+    const addNote = (lead: string, actor: string) => value<boolean>("select bk_add_crm_lead_note($1,$2,$3,'Discussed workflow.') value", [lead, actor, note]);
+    assert.equal(await save(original, stranger, "won", "2027-01-03"), false);
+    assert.equal(await addNote(original, stranger), false);
+    assert.equal(await save(original, owner, "contacted", "2027-01-03"), true);
+    assert.equal(await addNote(original, owner), true);
+    assert.equal(await addNote(original, owner), true);
+    await db.query("update lead_assessment_leads set created_at = now() - interval '1 day' where id = $1", [original]);
+    const latest = await submit(leadAssessment, false, "Latest submission");
+    const otherAssessmentLead = await submit(secondAssessment, true, "Separate assessment");
+    assert.ok(latest);
+    assert.ok(otherAssessmentLead);
+
+    await db.exec("set role authenticated");
+    await actor(owner);
+    const contacts = (await db.query<{ id: string }>("select id from bk_crm_leads('SAMPLE COMPANY','contacted',true,null)")).rows;
+    assert.deepEqual(contacts, [{ id: latest }]);
+    assert.equal((await detail(original))?.id, latest);
+    assert.equal((await detail(latest))?.consent, false);
+    assert.equal((await detail(latest))?.booked, true);
+    assert.equal((await detail(latest))?.follow_up_on, "2027-01-03");
+    assert.equal((await detail(otherAssessmentLead))?.stage, "new");
+    assert.deepEqual((await db.query("select body from bk_crm_lead_notes($1)", [latest])).rows, [{ body: "Discussed workflow." }]);
+    assert.deepEqual((await db.query("select body from bk_crm_lead_notes($1)", [otherAssessmentLead])).rows, []);
+    await assert.rejects(complete(latest, owner, "2027-01-03"), /permission denied/);
+    await actor(stranger);
+    assert.equal(await detail(latest), undefined);
+    assert.deepEqual((await db.query("select body from bk_crm_lead_notes($1)", [latest])).rows, []);
+    assert.deepEqual((await db.query("select stage from lead_assessment_crm_records where assessment_id = $1", [leadAssessment])).rows, []);
+
+    await db.exec("set role service_role");
+    assert.equal(await save(latest, owner, "in_progress", "2027-01-04"), true);
+    assert.equal(await complete(latest, owner, "2027-01-03"), false);
+    assert.equal(await complete(latest, stranger, "2027-01-04"), false);
+    assert.equal(await complete(latest, owner, "2027-01-04"), true);
+    assert.equal(await booking("crm-booking", "cancelled", second, null, undefined, leadAssessment), true);
+    await db.exec("set role authenticated");
+    await actor(owner);
+    const completed = await detail(latest);
+    assert.equal(completed?.stage, "in_progress");
+    assert.equal(completed?.follow_up_on, null);
+    assert.ok(completed?.last_follow_up_at);
+    assert.equal(completed?.booked, false);
+    assert.deepEqual((await db.query("select id from bk_crm_leads('','in_progress',true,$1)", [leadAssessment])).rows, []);
+  });
 });

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Boxes, ClipboardCheck, Download, FileStack, FolderOpen, LayoutDashboard, LayoutTemplate, Plus, Settings2, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowRight, Boxes, ClipboardCheck, Download, FileStack, FolderOpen, LayoutDashboard, LayoutTemplate, Plus, Settings2, ShieldCheck, UsersRound, Wallet } from "lucide-react";
 import type { Project } from "@/server/db";
 import { assets, campaignAssets } from "@/lib/catalog";
 import { assetIcons } from "./icons";
@@ -8,7 +8,7 @@ import { Logo } from "./marketing";
 
 const navigation = [
   [LayoutDashboard, "Overview", "/studio"], [FolderOpen, "Projects", "/studio/projects"],
-  [ClipboardCheck, "Assessments", "/studio/assessments"],
+  [ClipboardCheck, "Assessments", "/studio/assessments"], [UsersRound, "Leads", "/studio/leads"],
   [Boxes, "Brand kits", "/studio/brands"], [LayoutTemplate, "Templates", "/studio/templates"],
   [Download, "Downloads", "/studio/downloads"], [Wallet, "Billing", "/studio/billing"], [Settings2, "Settings", "/studio/account"],
 ] as const;

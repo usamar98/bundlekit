@@ -46,6 +46,12 @@ Administrators can use **Administration → Users** to search member accounts an
 4. Add a CRM create-or-update contact action keyed on `lead.email`. Map `lead.name`, `lead.company`, `lead.score`, `lead.answers`, and the `attribution` fields. Use `event_id` to recognize repeated delivery attempts and filter `is_test = true` when turning on the live scenario or Zap. Newly submitted qualified leads who agree to follow-up are queued for delivery. Temporary failures are retried by the existing Vercel recovery schedule.
 5. Add `?utm_campaign=spring-audit` to a published assessment link before sharing it. Open **Assessments → Campaign report** to see leads, qualified leads, and confirmed bookings by assessment and campaign. The report groups repeated submissions by email within each assessment and campaign, and uses the latest submission for qualification. Calendly cancellations update the confirmed count.
 
+### Leads workspace
+
+1. Run [the internal lead CRM migration](supabase/migrations/20261211155734_internal_lead_crm.sql) in the BundleKit Supabase project after the Lead Follow-Up Assessment migration.
+2. Open **Leads** in the studio. Existing and new assessment submissions appear here. Repeat submissions for an assessment and email share a stage, note history and follow-up date. The lead shows the latest answers and qualification, along with any active confirmed booking.
+3. Open a lead to set its stage, add a private note or schedule a follow-up. Use **Scheduled follow-ups** to see the next dates in order. **Email lead** opens a draft in your email app for a lead who agreed to follow-up. Use **Mark follow-up done** when you finish.
+
 ## OpenAI and the worker
 
 Set `OPENAI_API_KEY` and `OPENAI_MODEL`. Choose an account-accessible Responses API model that supports Structured Outputs. Use the catalog rates for that model in `OPENAI_INPUT_USD_PER_MILLION` and `OPENAI_OUTPUT_USD_PER_MILLION` to show cost estimates. Verify token usage and delivery cost in a test project before enabling live purchases. [OpenAI Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs)

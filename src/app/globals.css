@@ -474,3 +474,8 @@ a.record-row:hover { background: #faf8fd; }
 .assessment-report-table thead th { white-space: nowrap; }
 .assessment-report-table th:nth-child(n+3),.assessment-report-table td:nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
 .assessment-report-table a { color: var(--violet-dark); text-decoration: underline; }
+.lead-crm-filters { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.3fr) auto; align-items: end; }
+.lead-crm-notes { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.lead-crm-notes li { border-top: 1px solid var(--line); padding-top: 10px; }
+.lead-crm-notes p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; font-size: 14px; }
+@media (max-width: 800px) { .lead-crm-filters { grid-template-columns: minmax(0, 1fr); } }
