@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { assessmentAnswersSchema, calendlyEventUrl, scoreAssessment } from "../src/lib/qualification";
 import { assessmentBookingLink, parseAssessmentBookingEvent, verifyCalendlySignature } from "../src/server/assessment-calendar";
+import { calendlyOAuthScopes, calendlyOAuthVerifier, exchangeCalendlyCode, openCalendlySecret, refreshCalendlyTokens,
+  sealCalendlySecret, startCalendlyOAuth, type CalendlyOAuthConfig } from "../src/server/calendly-oauth";
 
 const answers = assessmentAnswersSchema.parse({ response: "later", followUp: "occasional", owner: "shared", tracking: "none", volume: "from25", urgency: "month" });
 const inviteeUrl = (id: string) => `https://api.calendly.com/scheduled_events/example-event/invitees/${id}`;
+const oauthConfig: CalendlyOAuthConfig = {
+  clientId: "test-client", clientSecret: "test-secret", signingKey: "test-signing-key", encryptionKey: randomBytes(32),
+  origin: "https://bundlekit.example", redirectUri: "https://bundlekit.example/api/calendly/oauth/callback",
+};
 
 test("assessment readiness and lead qualification use separate rules", () => {
   const result = scoreAssessment(answers, 25);
@@ -41,6 +47,45 @@ test("booking events use a signed payload and an opaque lead reference", () => {
     p_invitee: inviteeUrl("current"), p_lead: lead, p_previous_invitee: inviteeUrl("previous"), p_status: "confirmed",
     p_starts_at: "2026-12-12T10:00:00+05:00", p_event_at: "2026-12-11T10:08:00Z",
   });
+});
+
+test("Calendly OAuth state binds a short-lived PKCE verifier to the signed-in account", () => {
+  const owner = randomUUID();
+  const now = Date.now();
+  const { authorize, cookie } = startCalendlyOAuth(owner, oauthConfig, now);
+  const state = authorize.searchParams.get("state");
+  const verifier = calendlyOAuthVerifier(cookie, state, owner, oauthConfig, now);
+  assert.ok(verifier);
+  assert.equal(authorize.origin, "https://auth.calendly.com");
+  assert.equal(authorize.searchParams.get("redirect_uri"), oauthConfig.redirectUri);
+  assert.equal(authorize.searchParams.get("scope"), calendlyOAuthScopes.join(" "));
+  assert.equal(authorize.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(authorize.searchParams.get("code_challenge"), createHash("sha256").update(verifier).digest("base64url"));
+  assert.equal(calendlyOAuthVerifier(cookie, state, randomUUID(), oauthConfig, now), null);
+  assert.equal(calendlyOAuthVerifier(cookie, randomBytes(32).toString("base64url"), owner, oauthConfig, now), null);
+  assert.equal(calendlyOAuthVerifier(cookie, state, owner, oauthConfig, now + 600_001), null);
+  assert.equal(calendlyOAuthVerifier(cookie + ".extra", state, owner, oauthConfig, now), null);
+
+  const secret = sealCalendlySecret("refresh-token", oauthConfig, owner);
+  assert.equal(openCalendlySecret(secret, oauthConfig, owner), "refresh-token");
+  assert.throws(() => openCalendlySecret(secret, oauthConfig, randomUUID()));
+});
+
+test("Calendly exchanges PKCE codes and returns rotated refresh tokens", async (t) => {
+  const calls: URLSearchParams[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "https://auth.calendly.com/oauth/token");
+    assert.equal(new Headers(init.headers).get("authorization"), `Basic ${Buffer.from("test-client:test-secret").toString("base64")}`);
+    assert.ok(init.body instanceof URLSearchParams);
+    calls.push(init.body);
+    return Response.json({ access_token: `access-${calls.length}`, refresh_token: `refresh-${calls.length}`, expires_in: 7200 });
+  });
+  const first = await exchangeCalendlyCode(oauthConfig, "code", "verifier");
+  const second = await refreshCalendlyTokens(oauthConfig, first.refresh_token);
+  assert.deepEqual(Object.fromEntries(calls[0]), { grant_type: "authorization_code", code: "code", code_verifier: "verifier",
+    redirect_uri: oauthConfig.redirectUri, client_id: oauthConfig.clientId });
+  assert.deepEqual(Object.fromEntries(calls[1]), { grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: oauthConfig.clientId });
+  assert.equal(second.refresh_token, "refresh-2");
 });
 
 test("assessment migration protects leads and counts real bookings across retries and reschedules", async (t) => {
@@ -119,4 +164,60 @@ test("assessment migration protects leads and counts real bookings across retrie
   await db.exec("set role authenticated");
   await actor(owner);
   assert.deepEqual(await totals(), { leads: 1, qualified: 0, bookings: 0 });
+
+  await t.test("one OAuth connection routes bookings across assessments using the lead's published event", async () => {
+    await db.exec("reset role");
+    await db.exec(await readFile(new URL("../supabase/migrations/20261211141121_calendly_oauth_connections.sql", import.meta.url), "utf8"));
+    await db.exec("set role service_role");
+    async function authorize(user: string) {
+      const connection = await value<string>("select bk_save_calendly_authorization($1,'calendly-user','org','Demo','encrypted-a','encrypted-r',now()) value", [user]);
+      assert.ok(connection);
+      return connection;
+    }
+    const shared = await authorize(owner);
+    const foreign = await authorize(stranger);
+    assert.equal(await authorize(owner), shared);
+    await assert.rejects(db.query("update lead_assessments set draft_calendar_connection_id = $1 where id = $2", [foreign, assessment]), /foreign key/);
+    const event = "https://api.calendly.com/event_types/intro";
+    const differentEvent = "https://api.calendly.com/event_types/other";
+    const sibling = randomUUID();
+    await db.query("insert into lead_assessments(id,user_id,draft) values($1,$2,'{}')", [sibling, owner]);
+    await db.query("update lead_assessments set draft_calendar_connection_id = $1, draft_calendar_event_uri = $2 where id in ($3,$4)",
+      [shared, event, assessment, sibling]);
+    const sharedLead = await capture(await publish(), randomUUID(), true, "shared@example.test");
+    assert.ok(sharedLead);
+    assert.equal(await value("select bk_publish_assessment($1,$2,true) value", [sibling, owner]), true);
+    const siblingLead = await value<string>(`select bk_capture_assessment_lead(id,revision,gen_random_uuid(),'Example Lead',
+      'sibling@example.test','Example Company',true,$2,22,true,'{}') value from lead_assessments where id = $1`, [sibling, answers]);
+    assert.ok(siblingLead);
+
+    const sharedBooking = (id: string, ref: string | null, type: string | null = event, options?: {
+      connection?: string; previous?: string; cancel?: boolean;
+    }) => value<boolean>("select bk_record_calendly_oauth_booking($1,$2,$3,$4,$5,null,$6,$7) value", [options?.connection ?? shared,
+      inviteeUrl(id), ref, options?.previous ? inviteeUrl(options.previous) : null, options?.cancel ? "cancelled" : "confirmed",
+      options?.cancel ? third : options?.previous ? second : first, type]);
+    assert.equal(await sharedBooking("other-owner", sharedLead, event, { connection: foreign }), false);
+    assert.equal(await sharedBooking("other-event", sharedLead, differentEvent), false);
+    assert.equal(await sharedBooking("missing-event", sharedLead, null), false);
+    assert.equal(await booking("legacy-for-shared-lead", "confirmed", first, sharedLead), false);
+    assert.equal(await sharedBooking("shared-first", sharedLead), true);
+    assert.equal(await sharedBooking("shared-first", sharedLead), true);
+    assert.equal(await sharedBooking("shared-sibling", siblingLead), true);
+
+    await db.query("update lead_assessments set draft_calendar_event_uri = $1 where id = $2", [differentEvent, assessment]);
+    await publish();
+    assert.equal(await sharedBooking("shared-rescheduled", null, event, { previous: "shared-first" }), true);
+    assert.equal(await sharedBooking("shared-rescheduled", null, null, { cancel: true }), true);
+    assert.equal(await sharedBooking("shared-rescheduled", sharedLead, event), true);
+    await db.query("update calendly_connections set disconnected_at = now(), access_token = null, refresh_token = null, expires_at = null where id = $1", [shared]);
+    assert.equal(await sharedBooking("shared-sibling", null, event, { cancel: true }), false);
+    assert.equal(await authorize(owner), shared);
+
+    await db.exec("set role authenticated");
+    await actor(owner);
+    await assert.rejects(db.query("select access_token from calendly_connections"), /permission denied/);
+    await assert.rejects(sharedBooking("public-rpc", sharedLead), /permission denied/);
+    assert.deepEqual(await totals(), { leads: 2, qualified: 1, bookings: 0 });
+    assert.deepEqual(await value("select bk_assessment_totals($1) value", [sibling]), { leads: 1, qualified: 1, bookings: 1 });
+  });
 });

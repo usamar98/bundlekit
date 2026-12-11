@@ -1,15 +1,30 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowUpRight, Copy, LoaderCircle, Plus } from "lucide-react";
-import { connectCalendly, createLeadAssessment, saveLeadAssessment, setAssessmentPublished } from "@/app/studio/assessments/actions";
+import { ArrowUpRight, CalendarDays, Copy, LoaderCircle, Plus } from "lucide-react";
+import { connectCalendly, createLeadAssessment, disconnectCalendly, refreshCalendlyEvents,
+  saveLeadAssessment, setAssessmentPublished } from "@/app/studio/assessments/actions";
 import type { LeadAssessment } from "@/server/assessments";
+import type { CalendlyAccount } from "@/server/calendly-connections";
 import { ActionButton, ActionMessage, useStudioAction } from "./studio-action";
 import { Button } from "./ui/button";
 
-export function AssessmentEditor({ assessment }: { assessment?: LeadAssessment }) {
+const calendlySettings = "/studio/assessments/calendly";
+
+export function CalendlySettingsLink({ label = "Calendly connections" }: { label?: string }) {
+  return <Button asChild variant="outline" size="small"><Link href={calendlySettings}><CalendarDays size={16} />{label}</Link></Button>;
+}
+
+export function AssessmentEditor({ assessment, accounts }: { assessment?: LeadAssessment; accounts: CalendlyAccount[] }) {
   const state = useStudioAction();
   const draft = assessment?.draft;
+  const savedEvent = assessment?.draft_calendar_connection_id && assessment.draft_calendar_event_uri
+    ? `${assessment.draft_calendar_connection_id}|${assessment.draft_calendar_event_uri}` : "";
+  const [selection, setSelection] = useState(savedEvent);
+  const sources = accounts.filter((account) => account.tracking && account.events.length);
+  const savedEventAvailable = sources.some((account) => account.events.some((event) => `${account.id}|${event.uri}` === savedEvent));
 
   return <form className="form-stack" onSubmit={(event) => {
     event.preventDefault();
@@ -27,7 +42,15 @@ export function AssessmentEditor({ assessment }: { assessment?: LeadAssessment }
         <option value={0}>Any lead volume</option><option value={10}>10 or more</option>
         <option value={25}>25 or more</option><option value={50}>50 or more</option>
       </select></label>
-      <label>Calendly event link<input name="bookingUrl" type="url" defaultValue={draft?.bookingUrl} placeholder="https://calendly.com/your-team/intro" maxLength={800} /></label>
+      {(sources.length > 0 || savedEvent) && <label>Calendly event<select name="calendlyEvent" value={selection} onChange={(event) => setSelection(event.target.value)}>
+        <option value="">Use a Calendly link or leave blank</option>
+        {savedEvent && !savedEventAvailable && <option value={savedEvent}>Previously selected event</option>}
+        {sources.map((account) => <optgroup key={account.id} label={account.name}>
+          {account.events.map((event) => <option key={event.uri} value={`${account.id}|${event.uri}`}>{event.name}</option>)}
+        </optgroup>)}
+      </select></label>}
+      {!selection && <label>Calendly event link<input name="bookingUrl" type="url" defaultValue={savedEvent ? "" : draft?.bookingUrl}
+        placeholder="https://calendly.com/your-team/intro" maxLength={800} /></label>}
     </div>
     <p className="assessment-help">A qualified lead meets the enquiry volume and wants to improve within 90 days.</p>
     <ActionMessage {...state} />
@@ -58,8 +81,16 @@ export function AssessmentPublishing({ assessment, publicUrl }: { assessment: Le
   </section>;
 }
 
-export function AssessmentCalendarSetup({ id, connected, hasBookingLink }: { id: string; connected: boolean; hasBookingLink: boolean }) {
+export function AssessmentCalendarSetup({ id, connected, hasBookingLink, showConnections, sharedStatus }:
+  { id: string; connected: boolean; hasBookingLink: boolean; showConnections: boolean; sharedStatus: string | null }) {
   const state = useStudioAction();
+  if (showConnections || sharedStatus) return <section className="studio-panel">
+    <div className="studio-panel-header"><h2>Calendly booking tracking</h2><p>{sharedStatus ?? (connected
+      ? "Booking tracking is connected. To use a shared account, choose a Calendly event in the draft and publish it."
+      : "Connect Calendly, choose one of its events in the draft, and publish the assessment to track bookings.")}</p></div>
+    <CalendlySettingsLink />
+  </section>;
+
   return <section className="studio-panel">
     <div className="studio-panel-header"><h2>Calendly booking tracking</h2><p>{connected
       ? "Connected. Book an appointment from your published assessment to test confirmation."
@@ -76,4 +107,16 @@ export function AssessmentCalendarSetup({ id, connected, hasBookingLink }: { id:
       <div><Button type="submit" variant="outline" disabled={state.pending}>{state.pending && <LoaderCircle size={16} className="spin" />}Connect Calendly</Button></div>
     </form> : <p className="notice">Save a Calendly event link in the draft to connect booking tracking.</p>)}
   </section>;
+}
+
+export function CalendlyAccountActions({ id, tracking, configured }: { id: string; tracking: boolean; configured: boolean }) {
+  const router = useRouter();
+  return <div className="assessment-controls">
+    <ActionButton task={() => refreshCalendlyEvents(id)} variant="outline" disabled={!configured}>
+      {tracking ? "Refresh events" : "Finish setup"}
+    </ActionButton>
+    <ActionButton task={() => disconnectCalendly(id)} variant="ghost" onSuccess={(revoked) => {
+      router.replace(`${calendlySettings}?status=${revoked ? "disconnected" : "removed"}`);
+    }}>Disconnect</ActionButton>
+  </div>;
 }

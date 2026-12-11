@@ -17,8 +17,26 @@ Administrators can use **Administration → Users** to search member accounts an
 
 1. Run the [assessment migration](supabase/migrations/20261211102636_lead_follow_up_assessments.sql) in the same Supabase project after the BundleKit schema.
 2. In BundleKit, open **Assessments**, create a draft, and publish it. Share the public link. Add `utm_source`, `utm_medium`, and `utm_campaign` to that link to track where submissions came from.
-3. For booking tracking, save a Calendly event link owned by your Calendly account. Create a Calendly personal access token with `users:read`, `scheduled_events:read`, `webhooks:read`, and `webhooks:write`, then enter it under **Calendly booking tracking** in the assessment. Set `NEXT_PUBLIC_APP_URL` to your live HTTPS Vercel domain before connecting. BundleKit uses the token to register a signed webhook and stores the signing key for future deliveries. [Calendly personal access tokens](https://developer.calendly.com/docs/authentication/how-to-authenticate-with-personal-access-tokens) · [Calendly webhooks](https://developer.calendly.com/docs/webhooks/overview)
-4. Submit the published assessment with a qualifying response and book from the results page. **Confirmed bookings** updates after Calendly sends the event. Cancel the test appointment to verify that the count updates.
+
+### Calendly OAuth
+
+1. In the same Supabase project's SQL Editor, run [the Calendly OAuth migration](supabase/migrations/20261211141121_calendly_oauth_connections.sql) after the assessment migration.
+2. In Calendly, open **Profile → Developer → OAuth apps → Create OAuth app**. Name it **BundleKit AI**, choose **Production**, and enter `https://bundlekit-mauve.vercel.app/api/calendly/oauth/callback` as the redirect URI. If BundleKit uses another domain, use that domain in both the redirect URI and `NEXT_PUBLIC_APP_URL`. [Calendly OAuth setup](https://developer.calendly.com/docs/authentication/creating-an-oauth-app)
+3. Select `users:read`, `event_types:read`, `scheduled_events:read`, `webhooks:read`, and `webhooks:write`. Copy the Client ID, Client secret, and Webhook signing key from the confirmation screen. [Calendly scope reference](https://developer.calendly.com/docs/authentication/scopes)
+4. In **Vercel → BundleKit → Settings → Environment Variables**, set these values for **Production**.
+
+   | Variable | Value |
+   | --- | --- |
+   | `NEXT_PUBLIC_APP_URL` | `https://bundlekit-mauve.vercel.app` |
+   | `CALENDLY_OAUTH_CLIENT_ID` | Calendly Client ID |
+   | `CALENDLY_OAUTH_CLIENT_SECRET` | Calendly Client secret |
+   | `CALENDLY_OAUTH_WEBHOOK_SIGNING_KEY` | Calendly Webhook signing key |
+   | `CALENDLY_TOKEN_ENCRYPTION_KEY` | A 32-byte random value encoded in base64url |
+
+   Generate the encryption key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Save the same key across deployments so BundleKit can read the stored credentials. Redeploy the latest production build after saving the variables. [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables)
+
+5. Open **Assessments → Calendly connections → Connect Calendly** in the live app. Approve the connection. BundleKit loads the account's active event types and registers its booking and cancellation webhook. Select an event in an assessment draft, save it, and publish. Repeat the event selection on any other assessment that should use that connection. Use **Refresh events** after adding or editing event types in Calendly.
+6. Take the published assessment with a qualifying response and use its booking button. Check **Confirmed bookings** in that assessment. Cancel the test appointment to verify the count updates. [Calendly webhooks](https://developer.calendly.com/docs/webhooks/overview)
 
 ## OpenAI and the worker
 

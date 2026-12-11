@@ -8,6 +8,8 @@ import { assessmentQuestions, type AssessmentAnswers } from "@/lib/qualification
 import { uuid } from "@/lib/schemas";
 import { assessmentData, getAssessmentCalendar, getLeadAssessment, type AssessmentLead, type AssessmentTotals } from "@/server/assessments";
 import { requireAccount } from "@/server/auth";
+import { getCalendlyAccounts } from "@/server/calendly-connections";
+import { calendlyOAuthConfig } from "@/server/calendly-oauth";
 
 function LeadDetails({ lead }: { lead: AssessmentLead }) {
   const booked = lead.bookings?.some(({ status }) => status === "confirmed");
@@ -37,15 +39,24 @@ export default async function StudioAssessmentPage({ params }: { params: Promise
   const assessment = await getLeadAssessment(client, id, user.id);
   if (!assessment) notFound();
 
-  const [totalsResult, leadsResult, calendar] = await Promise.all([
+  const [totalsResult, leadsResult, calendar, { accounts, migrationReady }] = await Promise.all([
     client.rpc("bk_assessment_totals", { p_assessment: id }),
     client.from("lead_assessment_leads").select("id,name,email,company,consent,answers,score,qualified,attribution,created_at,bookings:lead_assessment_bookings(status,starts_at)")
       .eq("assessment_id", id).eq("user_id", user.id).order("created_at", { ascending: false }).limit(50).returns<AssessmentLead[]>(),
     getAssessmentCalendar(id),
+    getCalendlyAccounts(user.id),
   ]);
   const totals = assessmentData(totalsResult) as AssessmentTotals | null;
   const leads = assessmentData(leadsResult) ?? [];
   const publicUrl = new URL(`/assessment/${id}`, settings.appUrl).href;
+  const connectionId = assessment.published ? assessment.published_calendar_connection_id : assessment.draft_calendar_connection_id;
+  const account = accounts.find((account) => account.id === connectionId && account.tracking);
+  let sharedStatus = null;
+  if (connectionId) {
+    if (!account) sharedStatus = "Booking tracking is paused. Reconnect the Calendly account or choose another event and publish it.";
+    else if (assessment.published) sharedStatus = `Bookings and cancellations are tracked through ${account.name}.`;
+    else sharedStatus = `Publish this assessment to track bookings through ${account.name}.`;
+  }
 
   return <div className="studio-content">
     <Link className="back-link" href="/studio/assessments"><ArrowLeft size={16} /> All assessments</Link>
@@ -59,9 +70,10 @@ export default async function StudioAssessmentPage({ params }: { params: Promise
     <AssessmentPublishing assessment={assessment} publicUrl={publicUrl} />
     <section className="studio-panel">
       <div className="studio-panel-header"><h2>Assessment draft</h2></div>
-      <AssessmentEditor assessment={assessment} />
+      <AssessmentEditor assessment={assessment} accounts={accounts} />
     </section>
-    <AssessmentCalendarSetup id={id} connected={Boolean(calendar?.subscription_uri)} hasBookingLink={Boolean(assessment.draft.bookingUrl)} />
+    <AssessmentCalendarSetup id={id} connected={Boolean(calendar?.subscription_uri)} hasBookingLink={Boolean(assessment.draft.bookingUrl)}
+      showConnections={migrationReady && Boolean(calendlyOAuthConfig())} sharedStatus={sharedStatus} />
     <section className="studio-panel">
       <div className="studio-panel-header"><h2>Recent submissions</h2></div>
       {leads.length ? <div className="assessment-lead-list">{leads.map((lead) => <LeadDetails key={lead.id} lead={lead} />)}</div> : <p className="notice">Share your published assessment to collect leads.</p>}

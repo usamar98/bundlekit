@@ -9,6 +9,9 @@ export type LeadAssessment = {
   published: AssessmentSettings | null;
   revision: string | null;
   updated_at: string;
+  draft_calendar_connection_id?: string | null;
+  draft_calendar_event_uri?: string | null;
+  published_calendar_connection_id?: string | null;
 };
 
 export type AssessmentLead = {
