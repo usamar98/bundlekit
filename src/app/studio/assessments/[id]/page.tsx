@@ -2,11 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AssessmentCalendarSetup, AssessmentEditor, AssessmentPublishing } from "@/components/assessment-studio";
+import { AssessmentCrmSetup } from "@/components/assessment-crm";
 import { StudioHeading } from "@/components/studio-shell";
+import { Button } from "@/components/ui/button";
 import { settings } from "@/lib/config";
 import { assessmentQuestions, type AssessmentAnswers } from "@/lib/qualification";
 import { uuid } from "@/lib/schemas";
 import { assessmentData, getAssessmentCalendar, getLeadAssessment, type AssessmentLead, type AssessmentTotals } from "@/server/assessments";
+import { getAssessmentCrmStatus } from "@/server/assessment-crm";
 import { requireAccount } from "@/server/auth";
 import { getCalendlyAccounts } from "@/server/calendly-connections";
 import { calendlyOAuthConfig } from "@/server/calendly-oauth";
@@ -39,12 +42,13 @@ export default async function StudioAssessmentPage({ params }: { params: Promise
   const assessment = await getLeadAssessment(client, id, user.id);
   if (!assessment) notFound();
 
-  const [totalsResult, leadsResult, calendar, { accounts, migrationReady }] = await Promise.all([
+  const [totalsResult, leadsResult, calendar, { accounts, migrationReady }, crm] = await Promise.all([
     client.rpc("bk_assessment_totals", { p_assessment: id }),
     client.from("lead_assessment_leads").select("id,name,email,company,consent,answers,score,qualified,attribution,created_at,bookings:lead_assessment_bookings(status,starts_at)")
       .eq("assessment_id", id).eq("user_id", user.id).order("created_at", { ascending: false }).limit(50).returns<AssessmentLead[]>(),
     getAssessmentCalendar(id),
     getCalendlyAccounts(user.id),
+    getAssessmentCrmStatus(user.id, id),
   ]);
   const totals = assessmentData(totalsResult) as AssessmentTotals | null;
   const leads = assessmentData(leadsResult) ?? [];
@@ -60,7 +64,8 @@ export default async function StudioAssessmentPage({ params }: { params: Promise
 
   return <div className="studio-content">
     <Link className="back-link" href="/studio/assessments"><ArrowLeft size={16} /> All assessments</Link>
-    <StudioHeading title={assessment.draft.title} description={assessment.draft.business} />
+    <StudioHeading title={assessment.draft.title} description={assessment.draft.business}
+      action={<Button asChild variant="outline" size="small"><Link href={`/studio/assessments/report?assessment=${id}`}>Campaign report</Link></Button>} />
     <div className="assessment-metrics" aria-label="Assessment results">
       {[{ label: "Captured leads", value: totals?.leads ?? 0 }, { label: "Qualified leads", value: totals?.qualified ?? 0 },
         { label: "Confirmed bookings", value: totals?.bookings ?? 0 }].map(({ label, value }) => <div className="studio-panel" key={label}>
@@ -74,6 +79,7 @@ export default async function StudioAssessmentPage({ params }: { params: Promise
     </section>
     <AssessmentCalendarSetup id={id} connected={Boolean(calendar?.subscription_uri)} hasBookingLink={Boolean(assessment.draft.bookingUrl)}
       showConnections={migrationReady && Boolean(calendlyOAuthConfig())} sharedStatus={sharedStatus} />
+    <AssessmentCrmSetup id={id} {...crm} />
     <section className="studio-panel">
       <div className="studio-panel-header"><h2>Recent submissions</h2></div>
       {leads.length ? <div className="assessment-lead-list">{leads.map((lead) => <LeadDetails key={lead.id} lead={lead} />)}</div> : <p className="notice">Share your published assessment to collect leads.</p>}

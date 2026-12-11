@@ -468,3 +468,9 @@ a.record-row:hover { background: #faf8fd; }
 .assessment-lead dl { display: grid; gap: 6px; margin: 8px 0 0; }
 .assessment-lead dt { font-size: 13px; font-weight: 750; }
 .assessment-lead dd { font-size: 13px; margin: 0; }
+.assessment-report-scroll { overflow-x: auto; }
+.assessment-report-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+.assessment-report-table th,.assessment-report-table td { padding: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.assessment-report-table thead th { white-space: nowrap; }
+.assessment-report-table th:nth-child(n+3),.assessment-report-table td:nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+.assessment-report-table a { color: var(--violet-dark); text-decoration: underline; }

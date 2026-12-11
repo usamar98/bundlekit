@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ArrowRight, ClipboardCheck } from "lucide-react";
+import { ArrowRight, ChartNoAxesColumn, ClipboardCheck } from "lucide-react";
 import { AssessmentEditor, CalendlySettingsLink } from "@/components/assessment-studio";
 import { StudioHeading } from "@/components/studio-shell";
+import { Button } from "@/components/ui/button";
 import { isAssessmentMigrationMissing, type LeadAssessment } from "@/server/assessments";
 import { requireAccount } from "@/server/auth";
 import { getCalendlyAccounts } from "@/server/calendly-connections";
@@ -19,7 +20,10 @@ export default async function AssessmentsPage() {
 
   return <div className="studio-content">
     <StudioHeading title="Assessments" description="Qualify new leads with a Lead Follow-Up Assessment and track the appointments they book."
-      action={<CalendlySettingsLink />} />
+      action={<div className="assessment-controls">
+        <CalendlySettingsLink />
+        <Button asChild variant="outline" size="small"><Link href="/studio/assessments/report"><ChartNoAxesColumn size={16} />Campaign report</Link></Button>
+      </div>} />
     {migrationMissing ? <p className="notice" role="status">Apply the Lead Follow-Up Assessment migration in Supabase to enable assessments.</p> : <>
       {assessments.length > 0 && <div className="record-list">
         {assessments.map((assessment) => <Link key={assessment.id} className="record-row" href={`/studio/assessments/${assessment.id}`}>

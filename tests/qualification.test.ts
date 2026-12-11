@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { assessmentAnswersSchema, calendlyEventUrl, scoreAssessment } from "../src/lib/qualification";
 import { assessmentBookingLink, parseAssessmentBookingEvent, verifyCalendlySignature } from "../src/server/assessment-calendar";
+import { crmWebhookAddress, postAssessmentCrmWebhook } from "../src/server/assessment-crm";
 import { calendlyOAuthScopes, calendlyOAuthVerifier, exchangeCalendlyCode, openCalendlySecret, refreshCalendlyTokens,
   sealCalendlySecret, startCalendlyOAuth, type CalendlyOAuthConfig } from "../src/server/calendly-oauth";
 
@@ -86,6 +87,38 @@ test("Calendly exchanges PKCE codes and returns rotated refresh tokens", async (
     redirect_uri: oauthConfig.redirectUri, client_id: oauthConfig.clientId });
   assert.deepEqual(Object.fromEntries(calls[1]), { grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: oauthConfig.clientId });
   assert.equal(second.refresh_token, "refresh-2");
+});
+
+test("CRM webhook delivery sends JSON only to supported provider endpoints", async (t) => {
+  const make = "https://hook.eu2.make.com/test-trigger";
+  const zapier = "https://hooks.zapier.com/hooks/catch/123456/test-trigger/";
+  assert.deepEqual(crmWebhookAddress(make), { provider: "make", url: make });
+  assert.deepEqual(crmWebhookAddress(zapier), { provider: "zapier", url: zapier });
+  for (const invalid of ["http://hook.make.com/test", "https://hook.make.com:8443/test", "https://hook.make.com.example.test/test",
+    "https://hooks.zapier.com@example.test/hooks/catch/123/test", "https://hooks.zapier.com/hooks/catch/123/test?destination=example.test"]) {
+    assert.equal(crmWebhookAddress(invalid), null);
+  }
+  const payload = { event: "lead.qualified", event_id: randomUUID(), is_test: true };
+  const mock = t.mock.method(globalThis, "fetch", async (url: string, request: RequestInit) => {
+    assert.equal(url, make);
+    assert.equal(request.method, "POST");
+    assert.equal(request.redirect, "manual");
+    assert.equal(new Headers(request.headers).get("x-make-apikey"), "test-key");
+    assert.deepEqual(JSON.parse(String(request.body)), payload);
+    return new Response(null, { status: 202 });
+  });
+  assert.deepEqual(await postAssessmentCrmWebhook({ provider: "make", url: make, make_api_key: "test-key" }, payload),
+    { accepted: true, status: 202 });
+  assert.equal((await postAssessmentCrmWebhook({ provider: "make", url: zapier, make_api_key: null }, payload)).accepted, false);
+  assert.equal(mock.mock.callCount(), 1);
+  mock.mock.mockImplementation(async () => new Response(null, { status: 429 }));
+  const throttled = await postAssessmentCrmWebhook({ provider: "zapier", url: zapier, make_api_key: null }, payload);
+  assert.equal(throttled.accepted, false);
+  if (!throttled.accepted) assert.equal(throttled.retry, true);
+  mock.mock.mockImplementation(async () => new Response(null, { status: 302, headers: { Location: "https://example.test/" } }));
+  const redirected = await postAssessmentCrmWebhook({ provider: "zapier", url: zapier, make_api_key: null }, payload);
+  assert.equal(redirected.accepted, false);
+  if (!redirected.accepted) assert.equal(redirected.retry, false);
 });
 
 test("assessment migration protects leads and counts real bookings across retries and reschedules", async (t) => {
@@ -219,5 +252,75 @@ test("assessment migration protects leads and counts real bookings across retrie
     await assert.rejects(sharedBooking("public-rpc", sharedLead), /permission denied/);
     assert.deepEqual(await totals(), { leads: 2, qualified: 1, bookings: 0 });
     assert.deepEqual(await value("select bk_assessment_totals($1) value", [sibling]), { leads: 1, qualified: 1, bookings: 1 });
+  });
+
+  await t.test("CRM handoff queues opted-in qualified leads and reports bookings under their source campaigns", async () => {
+    await db.exec("reset role");
+    await db.exec(await readFile(new URL("../supabase/migrations/20261211152825_assessment_crm_handoff_and_campaign_report.sql", import.meta.url), "utf8"));
+    await db.exec("set role service_role");
+    const reportAssessment = randomUUID();
+    await db.query(`insert into lead_assessments(id,user_id,draft) values($1,$2,'{"title":"Agency Assessment","business":"Agency"}')`, [reportAssessment, owner]);
+    assert.equal(await value("select bk_publish_assessment($1,$2,true) value", [reportAssessment, owner]), true);
+    assert.equal(await value("select bk_publish_assessment($1,$2,true) value", [other, stranger]), true);
+    const configure = (user: string, url: string) => value<boolean>("select bk_save_assessment_crm_webhook($1,$2,'zapier',$3,null) value", [reportAssessment, user, url]);
+    const zapier = "https://hooks.zapier.com/hooks/catch/123456/first-hook/";
+    assert.equal(await configure(stranger, zapier), false);
+    assert.equal(await configure(owner, zapier), true);
+    const submit = (email: string, campaign: string, qualified: boolean, consent: boolean, submission = randomUUID(), target = reportAssessment) =>
+      value<string>(`select bk_capture_assessment_lead(id,revision,$2,'Example Prospect',$3,'Example Company',$4,$5,22,$6,$7) value
+        from lead_assessments where id = $1`, [target, submission, email, consent, answers, qualified, { source: "newsletter", medium: "email", campaign }]);
+
+    const attempt = randomUUID();
+    const routed = await submit("routed@example.test", "launch", true, true, attempt);
+    assert.ok(routed);
+    assert.equal(await submit("routed@example.test", "launch", true, true, attempt), routed);
+    const optedOut = await submit("private@example.test", "launch", true, false);
+    assert.ok(optedOut);
+    const later = await submit("private@example.test", "launch", false, true);
+    await db.query("update lead_assessment_leads set created_at = now() - interval '1 second' where id = $1", [optedOut]);
+    assert.ok(later);
+    const otherCampaign = await submit("routed@example.test", "partners", true, false);
+    await submit("direct@example.test", "", false, true);
+    await submit("foreign@example.test", "launch", false, true, randomUUID(), other);
+    assert.equal(await value("select count(*)::int value from lead_assessment_crm_deliveries where assessment_id = $1", [reportAssessment]), 1);
+
+    assert.equal(await booking("launch-confirmed", "confirmed", first, routed, undefined, reportAssessment), true);
+    assert.equal(await booking("partners-cancelled", "confirmed", first, otherCampaign, undefined, reportAssessment), true);
+    assert.equal(await booking("partners-cancelled", "cancelled", second, null, undefined, reportAssessment), true);
+    const claim = async () => (await db.query<{ lead_id: string; attempts: number; lease_id: string; url: string; payload: {
+      event_id: string; is_test: boolean; assessment: { id: string }; attribution: { campaign: string };
+    } }>("select * from bk_claim_assessment_crm_deliveries($1)", [routed])).rows;
+    const [delivery] = await claim();
+    assert.equal(delivery.lead_id, routed);
+    assert.equal(delivery.url, zapier);
+    assert.equal(delivery.payload.event_id, routed);
+    assert.equal(delivery.payload.assessment.id, reportAssessment);
+    assert.equal(delivery.payload.is_test, false);
+    assert.equal(delivery.payload.attribution.campaign, "launch");
+    assert.deepEqual(await claim(), []);
+    await db.query("update lead_assessment_crm_deliveries set available_at = now() where lead_id = $1", [routed]);
+    const [retry] = await claim();
+    assert.equal(retry.attempts, 2);
+    assert.equal(retry.payload.event_id, delivery.payload.event_id);
+    assert.notEqual(retry.lease_id, delivery.lease_id);
+    assert.equal(await configure(owner, zapier), true);
+    assert.equal(await value("select count(*)::int value from lead_assessment_crm_deliveries where lead_id = $1", [routed]), 1);
+    assert.equal(await configure(owner, "https://hooks.zapier.com/hooks/catch/123456/new-hook/"), true);
+    assert.deepEqual(await claim(), []);
+
+    await db.exec("set role authenticated");
+    await actor(owner);
+    await assert.rejects(db.query("select url from lead_assessment_crm_webhooks"), /permission denied/);
+    await assert.rejects(claim(), /permission denied/);
+    const rows = (await db.query<{ value: unknown }>(
+      "select to_jsonb(r) as value from bk_assessment_campaign_report($1) r order by campaign", [reportAssessment])).rows;
+    assert.deepEqual(rows.map(({ value }) => value), [
+      { assessment_id: reportAssessment, assessment_title: "Agency Assessment", campaign: "", leads: 1, qualified: 0, bookings: 0 },
+      { assessment_id: reportAssessment, assessment_title: "Agency Assessment", campaign: "launch", leads: 2, qualified: 1, bookings: 1 },
+      { assessment_id: reportAssessment, assessment_title: "Agency Assessment", campaign: "partners", leads: 1, qualified: 1, bookings: 0 },
+    ]);
+    assert.deepEqual((await db.query("select * from bk_assessment_campaign_report($1)", [other])).rows, []);
+    await actor(stranger);
+    assert.deepEqual((await db.query("select * from bk_assessment_campaign_report($1)", [reportAssessment])).rows, []);
   });
 });

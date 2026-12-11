@@ -38,6 +38,14 @@ Administrators can use **Administration → Users** to search member accounts an
 5. Open **Assessments → Calendly connections → Connect Calendly** in the live app. Approve the connection. BundleKit loads the account's active event types and registers its booking and cancellation webhook. Select an event in an assessment draft, save it, and publish. Repeat the event selection on any other assessment that should use that connection. Use **Refresh events** after adding or editing event types in Calendly.
 6. Take the published assessment with a qualifying response and use its booking button. Check **Confirmed bookings** in that assessment. Cancel the test appointment to verify the count updates. [Calendly webhooks](https://developer.calendly.com/docs/webhooks/overview)
 
+### CRM handoff and campaign reports
+
+1. Run [the CRM handoff and campaign report migration](supabase/migrations/20261211152825_assessment_crm_handoff_and_campaign_report.sql) in the same Supabase project after the assessment migrations.
+2. In Make, start a scenario with **Webhooks → Custom webhook**. In Zapier, start a Zap with **Webhooks by Zapier → Catch Hook**. Copy the webhook URL. [Make Custom webhook](https://apps.make.com/gateway) · [Zapier Catch Hook](https://help.zapier.com/hc/en-us/articles/8496288690317-Trigger-Classic-Zaps-from-webhooks)
+3. Open the BundleKit assessment, find **CRM handoff**, and save the webhook URL. If you enabled an API key on the Make trigger, paste that key too. Use **Send test lead** to collect a sample in the trigger.
+4. Add a CRM create-or-update contact action keyed on `lead.email`. Map `lead.name`, `lead.company`, `lead.score`, `lead.answers`, and the `attribution` fields. Use `event_id` to recognize repeated delivery attempts and filter `is_test = true` when turning on the live scenario or Zap. Newly submitted qualified leads who agree to follow-up are queued for delivery. Temporary failures are retried by the existing Vercel recovery schedule.
+5. Add `?utm_campaign=spring-audit` to a published assessment link before sharing it. Open **Assessments → Campaign report** to see leads, qualified leads, and confirmed bookings by assessment and campaign. The report groups repeated submissions by email within each assessment and campaign, and uses the latest submission for qualification. Calendly cancellations update the confirmed count.
+
 ## OpenAI and the worker
 
 Set `OPENAI_API_KEY` and `OPENAI_MODEL`. Choose an account-accessible Responses API model that supports Structured Outputs. Use the catalog rates for that model in `OPENAI_INPUT_USD_PER_MILLION` and `OPENAI_OUTPUT_USD_PER_MILLION` to show cost estimates. Verify token usage and delivery cost in a test project before enabling live purchases. [OpenAI Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs)

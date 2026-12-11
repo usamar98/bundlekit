@@ -1,10 +1,12 @@
 "use server";
 
+import { after } from "next/server";
 import { assessmentAttributionSchema, leadCaptureSchema, scoreAssessment, type AssessmentAttribution, type AssessmentResult } from "@/lib/qualification";
 import { uuid } from "@/lib/schemas";
 import { perform, type Result } from "@/server/action-result";
 import { getPublishedAssessment } from "@/server/assessments";
 import { assessmentBookingLink } from "@/server/assessment-calendar";
+import { deliverAssessmentCrmLeads } from "@/server/assessment-crm";
 import { rpc, UserError } from "@/server/db";
 
 export async function submitLeadAssessment(id: string, version: string, attempt: string, source: AssessmentAttribution,
@@ -27,6 +29,7 @@ export async function submitLeadAssessment(id: string, version: string, attempt:
       p_score: result.score, p_qualified: result.qualified, p_attribution: assessmentAttributionSchema.parse(source),
     });
     if (!lead) throw new UserError("This assessment was updated. Reload the page to continue.");
+    if (result.qualified && input.consent) after(() => deliverAssessmentCrmLeads(lead));
     return {
       score: result.score,
       recommendations: result.recommendations,
